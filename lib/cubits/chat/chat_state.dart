@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import '../../core/websocket_service.dart' show WsConnectionStatus;
 import '../../models/chat_message.dart';
 
 enum ChatStatus {
@@ -14,9 +15,13 @@ class ChatState extends Equatable {
   final List<ChatMessage> messages;
   final bool isSending;
   final String? errorMessage;
-  final int currentPage;     // NEW
-  final bool hasMoreOlder;   // NEW
-  final bool isLoadingMore;  // NEW
+  final int currentPage;
+  final bool hasMoreOlder;
+  final bool isLoadingMore;
+
+  final int? groupId; // NEW — which realtime channel we're subscribed to
+  final List<String> typingUserNames; // NEW — for a "X is typing…" line
+  final WsConnectionStatus wsStatus; // NEW — drives the polling fallback
 
   const ChatState({
     this.status = ChatStatus.initial,
@@ -26,9 +31,12 @@ class ChatState extends Equatable {
     this.currentPage = 1,
     this.hasMoreOlder = false,
     this.isLoadingMore = false,
+    this.groupId,
+    this.typingUserNames = const [],
+    this.wsStatus = WsConnectionStatus.disconnected,
   });
 
-   ChatState copyWith({
+  ChatState copyWith({
     ChatStatus? status,
     List<ChatMessage>? messages,
     bool? isSending,
@@ -36,6 +44,9 @@ class ChatState extends Equatable {
     int? currentPage,
     bool? hasMoreOlder,
     bool? isLoadingMore,
+    int? groupId,
+    List<String>? typingUserNames,
+    WsConnectionStatus? wsStatus,
   }) {
     return ChatState(
       status: status ?? this.status,
@@ -45,10 +56,23 @@ class ChatState extends Equatable {
       currentPage: currentPage ?? this.currentPage,
       hasMoreOlder: hasMoreOlder ?? this.hasMoreOlder,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      groupId: groupId ?? this.groupId,
+      typingUserNames: typingUserNames ?? this.typingUserNames,
+      wsStatus: wsStatus ?? this.wsStatus,
     );
   }
 
   @override
-  List<Object?> get props =>
-      [status, messages, isSending, errorMessage, currentPage, hasMoreOlder, isLoadingMore];
+  List<Object?> get props => [
+        status,
+        messages,
+        isSending,
+        errorMessage,
+        currentPage,
+        hasMoreOlder,
+        isLoadingMore,
+        groupId,
+        typingUserNames,
+        wsStatus,
+      ];
 }

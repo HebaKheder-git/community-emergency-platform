@@ -41,7 +41,7 @@ class EmergencyAuthApp extends StatelessWidget {
 
     // Only worth hitting /trust-verification/me once we know we're
     // actually authenticated.
-    trustVerificationCubit.loadMine();
+    await trustVerificationCubit.loadMine();
     return true;
   }
 

@@ -57,8 +57,8 @@ Future<String> verifyRegistrationCode({
   }) async {
     final res = await _api.post(
       '/auth/verify-code',
-      body: {'verification_code': verificationCode},
-      headers: {'temp_token': tempToken},
+      body: {'verification_code': verificationCode,
+      'temp_token': tempToken,},
     );
     final token = res['token'] as String;
     await _tokenStorage.saveAuthToken(token);
@@ -68,7 +68,7 @@ Future<String> verifyRegistrationCode({
 
   /// POST /auth/resend — temp_token now goes in a custom header, no body.
   Future<void> resendOtp({required String tempToken}) async {
-    await _api.post('/auth/resend', headers: {'temp_token': tempToken});
+    await _api.post('/auth/resend', body: {'temp_token': tempToken});
   }
 
 

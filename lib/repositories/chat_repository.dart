@@ -1,7 +1,7 @@
 // lib/repositories/chat_repository.dart
 //
 // "Emergency — Group Chat (Trusted)" — home context only (guest
-// intentionally not handled yet, per your note).
+// intentionally not handled, per your note).
 import '../core/api_client.dart';
 import '../models/chat_message.dart';
 
@@ -16,19 +16,16 @@ class ChatRepository {
   /// Throws ApiException(statusCode: 403) if the caller has no active home
   /// group membership yet — ChatCubit turns that into a "join a group
   /// first" state instead of a generic error.
-//  Future<ChatMessagePage> getHomeMessages({int page = 1, int perPage = 30}) {
-//    return _api
-//        .get('/emergency/chat?context=$_homeContext&per_page=$perPage&page=$page')
-//        .then(ChatMessagePage.fromJson);
-//  }
   Future<ChatMessagePage> getHomeMessages({int page = 1, int perPage = 30}) async {
-    final res = await _api.get('/emergency/chat?context=$_homeContext&per_page=$perPage&page=$page');
+    final res = await _api
+        .get('/emergency/chat?context=$_homeContext&per_page=$perPage&page=$page');
     return ChatMessagePage.fromJson(res);
   }
 
   /// POST /emergency/chat — context: "home".
-  /// Only `content` (plain text) is sent — no attachment endpoint exists
-  /// in what you gave me yet.
+  /// Only `content` (plain text) is sent — image attachments go through a
+  /// separate multipart endpoint the UI doesn't call yet (see
+  /// community_chat_screen.dart's _pickImage TODO).
   Future<ChatMessageDto> sendHomeMessage(String content) async {
     final res = await _api.post('/emergency/chat', body: {
       'context': _homeContext,
@@ -37,5 +34,47 @@ class ChatRepository {
     final root =
         (res['data'] is Map<String, dynamic>) ? res['data'] as Map<String, dynamic> : res;
     return ChatMessageDto.fromJson(root);
+  }
+
+  // ── NEW — realtime-supporting endpoints ──────────────────────────────────
+  // All three are best-effort: a dropped typing/presence/read-receipt call
+  // isn't worth surfacing as a chat error, so failures are swallowed here
+  // rather than bubbling an ApiException up to ChatCubit.
+
+  /// POST /emergency/chat/typing — `typing:false` is always sent by the
+  /// caller (never throttled client-side); the backend throttles
+  /// `typing:true` itself (~800ms) per the API doc.
+  Future<void> sendTyping(bool typing) async {
+    try {
+      await _api.post('/emergency/chat/typing', body: {
+        'context': _homeContext,
+        'typing': typing,
+      });
+    } catch (_) {
+      // best-effort
+    }
+  }
+
+  /// POST /emergency/chat/presence — call roughly every 60s while the chat
+  /// screen is open (backend throttles to 60s itself too).
+  Future<void> sendPresence() async {
+    try {
+      await _api.post('/emergency/chat/presence', body: {'context': _homeContext});
+    } catch (_) {
+      // best-effort
+    }
+  }
+
+  /// POST /emergency/chat/mark-read — up to 100 ids per call per the API doc.
+  Future<void> markRead(List<int> messageIds) async {
+    if (messageIds.isEmpty) return;
+    try {
+      await _api.post('/emergency/chat/mark-read', body: {
+        'context': _homeContext,
+        'message_ids': messageIds,
+      });
+    } catch (_) {
+      // best-effort
+    }
   }
 }

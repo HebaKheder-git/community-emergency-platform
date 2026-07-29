@@ -13,16 +13,11 @@ enum MessageSender {
 enum MessageType {
   text,
   image, // an uploaded image / photo
-  file,  // any non-image file attachment
+  file, // any non-image file attachment
   voice, // audio recording
 }
 
-
-
-
 /// A single message inside the Community Group chat.
-/// When Qubit is wired up, replace the constructor with a fromJson / toJson
-/// factory — the field names and types below should stay stable.
 class ChatMessage {
   final String id;
   final MessageSender sender;
@@ -54,6 +49,8 @@ class ChatMessage {
   final String time;
 
   /// Whether the message was read by others (shown as double tick for [MessageSender.me]).
+  /// Driven live by the `.messages.read` socket event — see chatMessageFromDto's
+  /// doc comment for why this now defaults to false instead of true.
   final bool isRead;
 
   const ChatMessage({
@@ -71,71 +68,101 @@ class ChatMessage {
     required this.time,
     this.isRead = false,
   });
+
+  // NEW — lets ChatCubit flip isRead in place (e.g. on a `.messages.read`
+  // event) without reconstructing the whole message from a fresh DTO.
+  ChatMessage copyWith({bool? isRead}) {
+    return ChatMessage(
+      id: id,
+      sender: sender,
+      type: type,
+      senderName: senderName,
+      text: text,
+      imageUrl: imageUrl,
+      fileName: fileName,
+      fileSize: fileSize,
+      voiceDuration: voiceDuration,
+      replyToSenderName: replyToSenderName,
+      replyToText: replyToText,
+      time: time,
+      isRead: isRead ?? this.isRead,
+    );
+  }
 }
 
-/// Raw shape returned by GET/POST /emergency/chat.
+/// Raw shape returned by GET /emergency/chat, POST /emergency/chat, and the
+/// `.message.sent` socket event — confirmed identical (per "أحداث WebSocket"
+/// doc) to what this DTO already assumed:
+/// {
+///   "id": 1, "content": "...", "sent_at": "2026-07-05 14:30",
+///   "is_emergency_mode": false, "is_reported_spam": false, "group_id": 11,
+///   "sender": { "id": 5, "name": "Ali", "avatar": "...", ... },
+///   "attachment": null, "read_receipt": null
+/// }
 ///
-/// ⚠️ ASSUMPTION FLAG: no sample response in the collection for either
-/// endpoint. Assuming a Laravel-typical shape:
-/// { "id": 12, "content": "hi", "user": { "id": 5, "name": "Yosef" },
-///   "created_at": "2026-07-10T10:15:00Z" }
-/// Parsed defensively with fallback key names. The sender-identity field
-/// especially needs confirming — it's what tells the UI "is this bubble
-/// mine."
+/// ⚠️ ASSUMPTION FLAG: `attachment` is always null in the sample payload, so
+/// its populated shape is unconfirmed. Parsed defensively below (tries a
+/// few common key names) — flag any image-attachment work as needing a
+/// real sample before trusting `attachmentUrl`.
 class ChatMessageDto {
   final String id;
   final int? senderId;
   final String? senderName;
   final String? senderEmail;
+  final String? senderAvatarUrl;
   final String content;
   final DateTime? createdAt;
+  final int? groupId; // NEW — lets ChatCubit learn which channel to subscribe to
+  final bool isEmergencyMode; // NEW
+  final bool isReportedSpam; // NEW
+  final String? attachmentUrl; // NEW — see assumption flag above
 
   const ChatMessageDto({
     required this.id,
     this.senderId,
     this.senderName,
     this.senderEmail,
+    this.senderAvatarUrl,
     required this.content,
     this.createdAt,
+    this.groupId,
+    this.isEmergencyMode = false,
+    this.isReportedSpam = false,
+    this.attachmentUrl,
   });
 
-//  factory ChatMessageDto.fromJson(Map<String, dynamic> json) {
-//    final user = (json['user'] is Map<String, dynamic>)
-//        ? json['user'] as Map<String, dynamic>
-//        : null;
-//    int? toInt(dynamic v) => v == null ? null : int.tryParse(v.toString());
-//
-//    return ChatMessageDto(
-//      id: (json['id'] ?? '').toString(),
-//      senderId: toInt(user?['id'] ?? json['user_id'] ?? json['sender_id']),
-//      senderName: (user?['name'] ?? json['sender_name']) as String?,
-//      senderEmail: (user?['email'] ?? json['sender_email']) as String?,
-//      content:
-//          (json['content'] ?? json['message'] ?? json['text'] ?? '') as String,
-//      createdAt: DateTime.tryParse(
-//          (json['created_at'] ?? json['time'] ?? '').toString()),
-//    );
-//  }
-//}
-
-factory ChatMessageDto.fromJson(Map<String, dynamic> json) {
-  final sender = (json['sender'] is Map<String, dynamic>)
+  factory ChatMessageDto.fromJson(Map<String, dynamic> json) {
+    final sender = (json['sender'] is Map<String, dynamic>)
         ? json['sender'] as Map<String, dynamic>
         : null;
 
-  int? toInt(dynamic v) => v == null ? null : int.tryParse(v.toString());
+    int? toInt(dynamic v) => v == null ? null : int.tryParse(v.toString());
+    bool toBool(dynamic v) => v == true || v == 1 || v == '1' || v == 'true';
 
-  return ChatMessageDto(
-    id: (json['id'] ?? '').toString(),
-    senderId: toInt(sender?['id']),
-    senderName: sender?['name'] as String?,
-    senderEmail: sender?['email'] as String?,
-    content: (json['content'] ?? '') as String,
-    createdAt: DateTime.tryParse(
-      (json['sent_at'] ?? '').toString(),
-    ),
-  );
-}
+    String? attachmentUrl;
+    final rawAttachment = json['attachment'];
+    if (rawAttachment is String && rawAttachment.isNotEmpty) {
+      attachmentUrl = rawAttachment;
+    } else if (rawAttachment is Map) {
+      attachmentUrl = (rawAttachment['url'] ??
+          rawAttachment['path'] ??
+          rawAttachment['attachment_url']) as String?;
+    }
+
+    return ChatMessageDto(
+      id: (json['id'] ?? '').toString(),
+      senderId: toInt(sender?['id']),
+      senderName: sender?['name'] as String?,
+      senderEmail: sender?['email'] as String?,
+      senderAvatarUrl: sender?['avatar'] as String?,
+      content: (json['content'] ?? '') as String,
+      createdAt: DateTime.tryParse((json['sent_at'] ?? '').toString()),
+      groupId: toInt(json['group_id']),
+      isEmergencyMode: toBool(json['is_emergency_mode']),
+      isReportedSpam: toBool(json['is_reported_spam']),
+      attachmentUrl: attachmentUrl,
+    );
+  }
 }
 
 /// GET /emergency/chat response — handles a few possible envelope shapes
@@ -147,11 +174,17 @@ class ChatMessagePage {
   final int lastPage;
   final int total;
 
+  /// NEW — Postman's own test script sets this from `meta.group_id` after
+  /// calling this endpoint, so the field is expected to exist. ChatCubit
+  /// uses it to know which realtime channel to subscribe to.
+  final int? groupId;
+
   const ChatMessagePage({
     this.messages = const [],
     this.currentPage = 1,
     this.lastPage = 1,
     this.total = 0,
+    this.groupId,
   });
 
   factory ChatMessagePage.fromJson(Map<String, dynamic> json) {
@@ -167,25 +200,42 @@ class ChatMessagePage {
 
     int toInt(dynamic v, int fallback) =>
         v == null ? fallback : (int.tryParse(v.toString()) ?? fallback);
+    int? toIntOrNull(dynamic v) => v == null ? null : int.tryParse(v.toString());
+
+    final parsedMessages = list
+        .whereType<Map<String, dynamic>>()
+        .map(ChatMessageDto.fromJson)
+        .toList();
+
+    // Fall back to a message's own `group_id` if meta didn't have one —
+    // both the meta key and the per-message key are unconfirmed against a
+    // live server, so covering both makes this resilient either way.
+    final metaGroupId = toIntOrNull(meta['group_id']);
+    final fallbackGroupId =
+        parsedMessages.isNotEmpty ? parsedMessages.first.groupId : null;
 
     return ChatMessagePage(
-      messages: list
-          .whereType<Map<String, dynamic>>()
-          .map(ChatMessageDto.fromJson)
-          .toList(),
+      messages: parsedMessages,
       currentPage: toInt(meta['current_page'], 1),
       lastPage: toInt(meta['last_page'], 1),
       total: toInt(meta['total'], list.length),
+      groupId: metaGroupId ?? fallbackGroupId,
     );
   }
 }
 
 /// Converts a raw [ChatMessageDto] into the UI's [ChatMessage]. "Is this
-/// mine" is decided by comparing sender email (the identifier cached by
-/// TokenStorage) first, falling back to name if the message has no email.
+/// mine" is decided by comparing sender id first, then email, then name.
+///
+/// NOTE — CHANGED: `isRead` now defaults to `false` instead of always
+/// `true`. The backend now sends real read receipts via the `.messages.read`
+/// socket event (read_count/recipient_count per message id), so ChatCubit
+/// flips this to `true` itself once it hears that a message was actually
+/// read — showing a permanent double-tick for every message was a stopgap
+/// from before that event existed.
 ChatMessage chatMessageFromDto(
   ChatMessageDto dto, {
-  required int? myId,        // NEW — checked first
+  required int? myId,
   required String? myEmail,
   required String? myName,
 }) {
@@ -199,13 +249,20 @@ ChatMessage chatMessageFromDto(
       ? '${dto.createdAt!.hour.toString().padLeft(2, '0')}:${dto.createdAt!.minute.toString().padLeft(2, '0')}'
       : '';
 
+  // NOTE: kept as text-only for now even when dto.attachmentUrl is set.
+  // _ImageBubble (community_chat_screen.dart) only renders LOCAL files via
+  // File(imageUrl).existsSync() — it has no Image.network path — so
+  // routing an attachment message through MessageType.image today would
+  // silently show a broken-image placeholder instead of the photo. Once
+  // the attachment shape is confirmed and _ImageBubble gets a network-image
+  // branch, switch this back to the attachmentUrl-based check.
   return ChatMessage(
     id: dto.id,
     sender: isMe ? MessageSender.me : MessageSender.other,
-    type: MessageType.text, // backend only supports text right now
+    type: MessageType.text,
     senderName: isMe ? '' : (dto.senderName ?? ''),
     text: dto.content,
     time: time,
-    isRead: true, // backend has no read-receipt field yet — see note below
+    isRead: false,
   );
 }

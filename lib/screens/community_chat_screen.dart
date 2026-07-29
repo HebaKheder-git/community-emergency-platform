@@ -70,6 +70,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     _textController.addListener(() {
       final hasText = _textController.text.trim().isNotEmpty;
       if (hasText != _hasText) setState(() => _hasText = hasText);
+      _chatCubit.onTypingTextChanged(_textController.text);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
   }
@@ -303,6 +304,19 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
                       ),
                     ),
                     if (_isRecording) _RecordingBar(seconds: _recordSeconds),
+                    BlocBuilder<ChatCubit, ChatState>(
+                      buildWhen: (p, c) => p.typingUserNames != c.typingUserNames,
+                      builder: (context, state) {
+                        if (state.typingUserNames.isEmpty) return const SizedBox.shrink();
+                        final text = state.typingUserNames.length == 1
+                            ? '${state.typingUserNames.first} is typing…'
+                            : '${state.typingUserNames.join(', ')} are typing…';
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                          child: Text(text, style: const TextStyle(fontSize: 12, color: AppColors.textGrey)),
+                        );
+                      },
+                    ),
                     _ChatInputBar(
                       controller: _textController,
                       hasText: _hasText,

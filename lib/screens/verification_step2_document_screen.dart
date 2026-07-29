@@ -86,7 +86,7 @@ class _VerificationStep2DocumentScreenState
 
   // CHANGED — submits the request instead of navigating to Step 3 (see the
   // file header note above for why).
-  void _onSubmitPressed(BuildContext context) {
+  void _onSubmitPressed(BuildContext context){
     if (!_canProceed) return;
     final cubit = context.read<TrustVerificationCubit>();
     if (widget.isEditing) {
@@ -230,7 +230,8 @@ class _VerificationStep2DocumentScreenState
                       label: widget.isEditing ? 'Resubmit' : 'Submit',
                       isLoading: isSubmitting,
                       enabled: _canProceed,
-                      onPressed: () => _onSubmitPressed(context),
+                      onPressed: () => 
+                      _onSubmitPressed(context),
                     ),
                   ),
                 ],
