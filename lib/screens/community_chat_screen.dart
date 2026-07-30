@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../models/chat_message.dart';
+import '../models/chat_group_info.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
@@ -20,11 +21,14 @@ import '../cubits/chat/chat_state.dart';
 //
 // Shown when "Chat" is tapped in the bottom navigation bar.
 // Features:
-//  • Group header with avatar + name + members subtitle
+//  • Group header with avatar + REAL name + REAL members subtitle, tappable
+//    to open a member-list sheet showing who's online / when they were last seen
 //  • Scrollable message list (text, image-attachment, quoted-reply bubbles)
 //  • Outgoing (right-aligned, borderless) and incoming (left-aligned, white
 //    card) bubble styles matching the Figma exactly
-//  • Tick / double-tick read status for outgoing messages
+//  • Tick / double-tick read status for outgoing messages, driven live by
+//    the `.messages.read` socket event
+//  • "X is typing…" indicator, driven live by the `.user.typing` socket event
 //  • Input bar with paperclip (attach), message field, emoji-moon icon, and
 //    a mic icon (idle) that swaps to a send arrow when text is present
 //  • Image picker integration: selecting a photo appends an image-attachment
@@ -54,7 +58,7 @@ class CommunityChatScreen extends StatefulWidget {
 }
 
 class _CommunityChatScreenState extends State<CommunityChatScreen> {
-  final ChatCubit _chatCubit = ChatCubit(); // REPLACES: final List<ChatMessage> _messages = List.from(mockChatMessages);
+  final ChatCubit _chatCubit = ChatCubit();
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isRecording = false;
@@ -65,29 +69,29 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
   @override
   void initState() {
     super.initState();
-    _chatCubit.loadMessages(); // NEW
-    _scrollController.addListener(_onScroll); // NEW
+    _chatCubit.loadMessages();
+    _scrollController.addListener(_onScroll);
     _textController.addListener(() {
       final hasText = _textController.text.trim().isNotEmpty;
       if (hasText != _hasText) setState(() => _hasText = hasText);
-      _chatCubit.onTypingTextChanged(_textController.text);
+      _chatCubit.onTypingTextChanged(_textController.text); // NEW — drives the typing indicator for others
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
   }
 
   void _onScroll() {
-  if (_scrollController.position.pixels <= 100) {
-    _chatCubit.loadOlderMessages();
+    if (_scrollController.position.pixels <= 100) {
+      _chatCubit.loadOlderMessages();
+    }
   }
-}
 
   @override
   void dispose() {
     _textController.dispose();
-    _scrollController.removeListener(_onScroll); // NEW
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _recordTimer?.cancel();
-    _chatCubit.close(); // NEW
+    _chatCubit.close();
     super.dispose();
   }
 
@@ -103,13 +107,6 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     }
   }
 
-  String _now() {
-    final t = DateTime.now();
-    final h = t.hour.toString().padLeft(2, '0');
-    final m = t.minute.toString().padLeft(2, '0');
-    return '$h:$m';
-  }
-
   void _sendText() {
     final body = _textController.text.trim();
     if (body.isEmpty) return;
@@ -122,10 +119,12 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     final picker = ImagePicker();
     final List<XFile> picked = await picker.pickMultiImage(imageQuality: 80);
     if (picked.isEmpty || !mounted) return;
-    // TODO: no attachment endpoint in the API collection yet — wire this
-    // up once Yosef adds one instead of showing this snackbar.
+    // TODO: the API collection does have a multipart image-attachment
+    // endpoint now, but the returned attachment JSON shape is unconfirmed
+    // (always null in the sample payload) — wire this up once that's
+    // confirmed, instead of showing this snackbar.
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Sending images isn't supported by the server yet.")),
+      const SnackBar(content: Text("Sending images isn't wired up yet.")),
     );
   }
 
@@ -152,192 +151,343 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     }
   }
 
+  // ── NEW — members subtitle + member-list sheet ─────────────────────────
+
+  /// "You, Zein and Yosef" — built from the real roster instead of hardcoded.
+  String _membersSubtitle(ChatState state) {
+    if (state.members.isEmpty) return '';
+    final others = state.members
+        .where((m) => m.id != state.myId)
+        .map((m) => m.name)
+        .where((n) => n.isNotEmpty)
+        .toList();
+    if (others.isEmpty) return 'Just you';
+    if (others.length == 1) return 'You and ${others.first}';
+    return 'You, ${others.sublist(0, others.length - 1).join(', ')} and ${others.last}';
+  }
+
+  String _formatLastSeen(DateTime? dt) {
+    if (dt == null) return 'Offline';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'Last seen just now';
+    if (diff.inMinutes < 60) return 'Last seen ${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return 'Last seen ${diff.inHours}h ago';
+    return 'Last seen ${diff.inDays}d ago';
+  }
+
+  void _showMembersSheet(ChatState state) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        final members = state.members;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
+                child: Text(
+                  'Group members',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textDark,
+                  ),
+                ),
+              ),
+              if (members.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'No member info available right now.',
+                    style: TextStyle(color: AppColors.textGrey),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: members.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final m = members[index];
+                      final isMe = m.id == state.myId;
+                      return ListTile(
+                        leading: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            CircleAvatar(
+                              radius: 20,
+                              backgroundColor: const Color(0xFFFFF0EF),
+                              backgroundImage: (m.avatarUrl != null && m.avatarUrl!.isNotEmpty)
+                                  ? NetworkImage(m.avatarUrl!)
+                                  : null,
+                              child: (m.avatarUrl == null || m.avatarUrl!.isEmpty)
+                                  ? Text(
+                                      m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
+                                      style: const TextStyle(
+                                        color: AppColors.primaryRed,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            if (m.isOnline)
+                              Positioned(
+                                right: -1,
+                                bottom: -1,
+                                child: Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF34C759),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white, width: 2),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        title: Text(isMe ? '${m.name} (You)' : m.name),
+                        subtitle: Text(
+                          m.isOnline ? 'Online' : _formatLastSeen(m.lastSeenAt),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: m.isOnline ? const Color(0xFF34C759) : AppColors.textGrey,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   // ── build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider.value( // NEW wrapper
+    return BlocProvider.value(
       value: _chatCubit,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF0F0F0),
-        appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(72),
-          child: SafeArea(
-            bottom: false,
-            child: Container(
-              color: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  // Group avatar
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.primaryRed,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: const CircleAvatar(
-                      backgroundColor: Color(0xFFFFF0EF),
-                      child: Icon(
-                        Icons.group_outlined,
-                        color: AppColors.primaryRed,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Group name + members
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Community Group',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primaryRed,
+      child: BlocConsumer<ChatCubit, ChatState>(
+        listener: (context, chatState) {
+          if (chatState.status == ChatStatus.loaded) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+          }
+        },
+        builder: (context, chatState) {
+          return Scaffold(
+            backgroundColor: const Color(0xFFF0F0F0),
+            appBar: _buildAppBar(chatState), // CHANGED — now built from real state
+            body: BlocBuilder<AuthCubit, AuthState>(
+              builder: (context, authState) {
+                final verified = authState.isTrusted;
+                if (!verified) return const UnverifiedAccessNotice();
+                return _buildChatBody(chatState); // CHANGED — extracted, uses outer chatState
+              },
+            ),
+            bottomNavigationBar: SoteriaBottomNav(
+              selectedIndex: widget.selectedNavIndex,
+              onTap: widget.onNavTap,
+              chatHasUnread: false,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // NEW — header now shows the real group name/members and is tappable.
+  PreferredSizeWidget _buildAppBar(ChatState chatState) {
+    final anyOnline = chatState.members.any((m) => m.isOnline && m.id != chatState.myId);
+
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(72),
+      child: SafeArea(
+        bottom: false,
+        child: Container(
+          color: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _showMembersSheet(chatState),
+                  child: Row(
+                    children: [
+                      // Group avatar, with a green dot if anyone else is online
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: AppColors.primaryRed, width: 1.5),
+                            ),
+                            child: const CircleAvatar(
+                              backgroundColor: Color(0xFFFFF0EF),
+                              child: Icon(Icons.group_outlined, color: AppColors.primaryRed, size: 24),
+                            ),
                           ),
+                          if (anyOnline)
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: Container(
+                                width: 13,
+                                height: 13,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF34C759),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 2),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(width: 12),
+                      // Group name + members — CHANGED: was hardcoded
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              chatState.groupName ?? 'Community Group',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryRed,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _membersSubtitle(chatState),
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13, color: AppColors.textGrey),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'You, Zein and Yosef',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textGrey,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  // Info icon (placeholder)
-                  IconButton(
-                    icon: const Icon(Icons.info_outline_rounded,
-                        color: AppColors.textGrey, size: 24),
-                    onPressed: () {},
-                  ),
-                ],
+                ),
+              ),
+              // Info icon — CHANGED: now actually opens the member list
+              IconButton(
+                icon: const Icon(Icons.info_outline_rounded, color: AppColors.textGrey, size: 24),
+                onPressed: () => _showMembersSheet(chatState),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Extracted from build() so both this and the appBar read from the same
+  // outer chatState — previously the appBar was built outside any BlocBuilder
+  // at all, which is why it could never show real data.
+  Widget _buildChatBody(ChatState chatState) {
+    if (chatState.status == ChatStatus.initial || chatState.status == ChatStatus.loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (chatState.status == ChatStatus.noHomeGroup) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            "You haven't joined your home emergency group yet — "
+            "join one to unlock its chat.",
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    if (chatState.status == ChatStatus.failure && chatState.messages.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(chatState.errorMessage ?? 'Something went wrong.', textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: _chatCubit.loadMessages,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView.builder(
+            controller: _scrollController,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            itemCount: chatState.messages.length + (chatState.isLoadingMore ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (chatState.isLoadingMore && index == 0) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                );
+              }
+              final msgIndex = chatState.isLoadingMore ? index - 1 : index;
+              final msg = chatState.messages[msgIndex];
+              final prevMsg = msgIndex > 0 ? chatState.messages[msgIndex - 1] : null;
+              final showSenderName = msg.sender == MessageSender.other &&
+                  msg.senderName.isNotEmpty &&
+                  (prevMsg == null ||
+                      prevMsg.senderName != msg.senderName ||
+                      prevMsg.sender != MessageSender.other);
+              return _ChatBubble(message: msg, showSenderName: showSenderName);
+            },
+          ),
+        ),
+        // NEW — "X is typing…" driven by the `.user.typing` socket event
+        if (chatState.typingUserNames.isNotEmpty)
+          Container(
+            width: double.infinity,
+            color: const Color(0xFFF0F0F0),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Text(
+              chatState.typingUserNames.length == 1
+                  ? '${chatState.typingUserNames.first} is typing…'
+                  : '${chatState.typingUserNames.join(', ')} are typing…',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textGrey,
+                fontStyle: FontStyle.italic,
               ),
             ),
           ),
+        if (_isRecording) _RecordingBar(seconds: _recordSeconds),
+        _ChatInputBar(
+          controller: _textController,
+          hasText: _hasText,
+          onAttach: _pickImage,
+          onSend: _sendText,
+          onMicStart: _startRecording,
+          onMicEnd: _stopRecording,
         ),
-
-        body: BlocBuilder<AuthCubit, AuthState>(
-          builder: (context, authState) {
-          final verified = authState.isTrusted;
-          if (!verified) return const UnverifiedAccessNotice();
-
-            return BlocConsumer<ChatCubit, ChatState>(
-              listener: (context, chatState) {
-                if (chatState.status == ChatStatus.loaded) {
-                  WidgetsBinding.instance
-                      .addPostFrameCallback((_) => _scrollToBottom());
-                }
-              },
-              builder: (context, chatState) {
-                if (chatState.status == ChatStatus.initial ||
-                    chatState.status == ChatStatus.loading) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (chatState.status == ChatStatus.noHomeGroup) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        "You haven't joined your home emergency group yet — "
-                        "join one to unlock its chat.",
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  );
-                }
-                if (chatState.status == ChatStatus.failure &&
-                    chatState.messages.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(chatState.errorMessage ?? 'Something went wrong.',
-                              textAlign: TextAlign.center),
-                          const SizedBox(height: 12),
-                          ElevatedButton(
-                            onPressed: _chatCubit.loadMessages,
-                            child: const Text('Retry'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return Column(
-                  children: [
-                    Expanded(
-                      child: ListView.builder(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        itemCount: chatState.messages.length + (chatState.isLoadingMore ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (chatState.isLoadingMore && index == 0) {
-                            return const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 12),
-                              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                            );
-                          }
-                          final msgIndex = chatState.isLoadingMore ? index - 1 : index;
-                          final msg = chatState.messages[msgIndex];
-                          final prevMsg = msgIndex > 0 ? chatState.messages[msgIndex - 1] : null;
-                          final showSenderName = msg.sender == MessageSender.other &&
-                              msg.senderName.isNotEmpty &&
-                              (prevMsg == null ||
-                                  prevMsg.senderName != msg.senderName ||
-                                  prevMsg.sender != MessageSender.other);
-                          return _ChatBubble(message: msg, showSenderName: showSenderName);
-                        },
-                      ),
-                    ),
-                    if (_isRecording) _RecordingBar(seconds: _recordSeconds),
-                    BlocBuilder<ChatCubit, ChatState>(
-                      buildWhen: (p, c) => p.typingUserNames != c.typingUserNames,
-                      builder: (context, state) {
-                        if (state.typingUserNames.isEmpty) return const SizedBox.shrink();
-                        final text = state.typingUserNames.length == 1
-                            ? '${state.typingUserNames.first} is typing…'
-                            : '${state.typingUserNames.join(', ')} are typing…';
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          child: Text(text, style: const TextStyle(fontSize: 12, color: AppColors.textGrey)),
-                        );
-                      },
-                    ),
-                    _ChatInputBar(
-                      controller: _textController,
-                      hasText: _hasText,
-                      onAttach: _pickImage,
-                      onSend: _sendText,
-                      onMicStart: _startRecording,
-                      onMicEnd: _stopRecording,
-                    ),
-                  ],
-                );
-              },
-            );
-          },
-        ),
-
-        bottomNavigationBar: SoteriaBottomNav(
-          selectedIndex: widget.selectedNavIndex,
-          onTap: widget.onNavTap,
-          chatHasUnread: false,
-        ),
-      ),
+      ],
     );
   }
 }
@@ -362,23 +512,19 @@ class _ChatBubble extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
-        mainAxisAlignment:
-            isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (isMe) const Spacer(flex: 2),
           Flexible(
             flex: 5,
             child: Column(
-              crossAxisAlignment: isMe
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
+              crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
                 // Sender name label for incoming messages
                 if (showSenderName)
                   Padding(
-                    padding:
-                        const EdgeInsets.only(left: 4, bottom: 3),
+                    padding: const EdgeInsets.only(left: 4, bottom: 3),
                     child: Text(
                       message.senderName,
                       style: const TextStyle(
@@ -429,10 +575,8 @@ class _TextBubble extends StatelessWidget {
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(18),
           topRight: const Radius.circular(18),
-          bottomLeft:
-              isMe ? const Radius.circular(18) : const Radius.circular(4),
-          bottomRight:
-              isMe ? const Radius.circular(4) : const Radius.circular(18),
+          bottomLeft: isMe ? const Radius.circular(18) : const Radius.circular(4),
+          bottomRight: isMe ? const Radius.circular(4) : const Radius.circular(18),
         ),
         boxShadow: [
           BoxShadow(
@@ -455,10 +599,7 @@ class _TextBubble extends StatelessWidget {
                 color: const Color(0xFFF5F5F5),
                 borderRadius: BorderRadius.circular(8),
                 border: const Border(
-                  left: BorderSide(
-                    color: AppColors.primaryRed,
-                    width: 3,
-                  ),
+                  left: BorderSide(color: AppColors.primaryRed, width: 3),
                 ),
               ),
               child: Column(
@@ -476,10 +617,7 @@ class _TextBubble extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     message.replyToText ?? '',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textGrey,
-                    ),
+                    style: const TextStyle(fontSize: 12, color: AppColors.textGrey),
                   ),
                 ],
               ),
@@ -494,10 +632,7 @@ class _TextBubble extends StatelessWidget {
               Flexible(
                 child: Text(
                   message.text ?? '',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: AppColors.textDark,
-                  ),
+                  style: const TextStyle(fontSize: 15, color: AppColors.textDark),
                 ),
               ),
               const SizedBox(width: 6),
@@ -520,9 +655,8 @@ class _ImageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasLocalPath = message.imageUrl != null &&
-        message.imageUrl!.isNotEmpty &&
-        File(message.imageUrl!).existsSync();
+    final hasLocalPath =
+        message.imageUrl != null && message.imageUrl!.isNotEmpty && File(message.imageUrl!).existsSync();
 
     return Container(
       width: 230,
@@ -532,15 +666,10 @@ class _ImageBubble extends StatelessWidget {
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(18),
           topRight: const Radius.circular(18),
-          bottomLeft:
-              isMe ? const Radius.circular(18) : const Radius.circular(4),
-          bottomRight:
-              isMe ? const Radius.circular(4) : const Radius.circular(18),
+          bottomLeft: isMe ? const Radius.circular(18) : const Radius.circular(4),
+          bottomRight: isMe ? const Radius.circular(4) : const Radius.circular(18),
         ),
-        border: Border.all(
-          color: AppColors.primaryRed.withOpacity(0.25),
-          width: 1,
-        ),
+        border: Border.all(color: AppColors.primaryRed.withOpacity(0.25), width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -566,8 +695,7 @@ class _ImageBubble extends StatelessWidget {
                     width: 90,
                     height: 70,
                     color: const Color(0xFFE8E8E8),
-                    child: const Icon(Icons.image_outlined,
-                        color: Color(0xFFADADAD), size: 32),
+                    child: const Icon(Icons.image_outlined, color: Color(0xFFADADAD), size: 32),
                   ),
           ),
           const SizedBox(height: 8),
@@ -587,13 +715,9 @@ class _ImageBubble extends StatelessWidget {
             children: [
               Text(
                 message.fileSize ?? '',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.primaryRed,
-                ),
+                style: const TextStyle(fontSize: 12, color: AppColors.primaryRed),
               ),
-              _TimeAndTick(
-                  time: message.time, isMe: isMe, isRead: message.isRead),
+              _TimeAndTick(time: message.time, isMe: isMe, isRead: message.isRead),
             ],
           ),
         ],
@@ -626,12 +750,8 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(18),
           topRight: const Radius.circular(18),
-          bottomLeft: widget.isMe
-              ? const Radius.circular(18)
-              : const Radius.circular(4),
-          bottomRight: widget.isMe
-              ? const Radius.circular(4)
-              : const Radius.circular(18),
+          bottomLeft: widget.isMe ? const Radius.circular(18) : const Radius.circular(4),
+          bottomRight: widget.isMe ? const Radius.circular(4) : const Radius.circular(18),
         ),
         boxShadow: [
           BoxShadow(
@@ -647,9 +767,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
           GestureDetector(
             onTap: () => setState(() => _playing = !_playing),
             child: Icon(
-              _playing
-                  ? Icons.pause_circle_filled_rounded
-                  : Icons.play_circle_filled_rounded,
+              _playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
               color: AppColors.primaryRed,
               size: 34,
             ),
@@ -662,7 +780,12 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
               (i) => Container(
                 margin: const EdgeInsets.symmetric(horizontal: 1.5),
                 width: 3,
-                height: (i % 4 == 0 ? 18 : i % 3 == 0 ? 14 : 8).toDouble(),
+                height: (i % 4 == 0
+                        ? 18
+                        : i % 3 == 0
+                            ? 14
+                            : 8)
+                    .toDouble(),
                 decoration: BoxDecoration(
                   color: AppColors.primaryRed.withOpacity(0.55),
                   borderRadius: BorderRadius.circular(2),
@@ -673,10 +796,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
           const SizedBox(width: 8),
           Text(
             widget.message.voiceDuration ?? '0:00',
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textGrey,
-            ),
+            style: const TextStyle(fontSize: 12, color: AppColors.textGrey),
           ),
           const SizedBox(width: 6),
           _TimeAndTick(
@@ -716,24 +836,18 @@ class _FileBubble extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.insert_drive_file_outlined,
-              color: AppColors.primaryRed, size: 28),
+          const Icon(Icons.insert_drive_file_outlined, color: AppColors.primaryRed, size: 28),
           const SizedBox(width: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(message.fileName ?? 'File',
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600)),
-              Text(message.fileSize ?? '',
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.textGrey)),
+              Text(message.fileName ?? 'File', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              Text(message.fileSize ?? '', style: const TextStyle(fontSize: 12, color: AppColors.textGrey)),
             ],
           ),
           const SizedBox(width: 10),
-          _TimeAndTick(
-              time: message.time, isMe: isMe, isRead: message.isRead),
+          _TimeAndTick(time: message.time, isMe: isMe, isRead: message.isRead),
         ],
       ),
     );
@@ -767,9 +881,7 @@ class _TimeAndTick extends StatelessWidget {
           Icon(
             isRead ? Icons.done_all_rounded : Icons.done_rounded,
             size: 14,
-            color: isRead
-                ? AppColors.primaryRed
-                : AppColors.textGrey,
+            color: isRead ? AppColors.primaryRed : AppColors.textGrey,
           ),
         ],
       ],
@@ -851,8 +963,7 @@ class _ChatInputBar extends StatelessWidget {
               onTap: onAttach,
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4),
-                child: Icon(Icons.attach_file_rounded,
-                    color: AppColors.primaryRed, size: 26),
+                child: Icon(Icons.attach_file_rounded, color: AppColors.primaryRed, size: 26),
               ),
             ),
 
@@ -875,15 +986,12 @@ class _ChatInputBar extends StatelessWidget {
                     Expanded(
                       child: TextField(
                         controller: controller,
-                        style: const TextStyle(
-                            fontSize: 15, color: AppColors.textDark),
+                        style: const TextStyle(fontSize: 15, color: AppColors.textDark),
                         decoration: const InputDecoration(
                           hintText: 'Message',
-                          hintStyle: TextStyle(
-                              fontSize: 15, color: AppColors.primaryRed),
+                          hintStyle: TextStyle(fontSize: 15, color: AppColors.primaryRed),
                           border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 12),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         ),
                         textInputAction: TextInputAction.send,
                         onSubmitted: (_) => onSend(),
@@ -913,14 +1021,8 @@ class _ChatInputBar extends StatelessWidget {
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
                 child: hasText
-                    ? const Icon(Icons.send_rounded,
-                        key: ValueKey('send'),
-                        color: AppColors.primaryRed,
-                        size: 28)
-                    : const Icon(Icons.mic_none_rounded,
-                        key: ValueKey('mic'),
-                        color: AppColors.primaryRed,
-                        size: 28),
+                    ? const Icon(Icons.send_rounded, key: ValueKey('send'), color: AppColors.primaryRed, size: 28)
+                    : const Icon(Icons.mic_none_rounded, key: ValueKey('mic'), color: AppColors.primaryRed, size: 28),
               ),
             ),
           ],

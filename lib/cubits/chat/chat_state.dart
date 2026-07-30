@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import '../../core/websocket_service.dart' show WsConnectionStatus;
+import '../../models/chat_group_info.dart';
 import '../../models/chat_message.dart';
 
 enum ChatStatus {
@@ -23,6 +24,10 @@ class ChatState extends Equatable {
   final List<String> typingUserNames; // NEW — for a "X is typing…" line
   final WsConnectionStatus wsStatus; // NEW — drives the polling fallback
 
+  final String? groupName; // NEW — real name from GET /emergency/chats
+  final List<GroupMember> members; // NEW — real roster from /my-group/members
+  final int? myId; // NEW — so the UI can tell "me" apart in the member list
+
   const ChatState({
     this.status = ChatStatus.initial,
     this.messages = const [],
@@ -34,6 +39,9 @@ class ChatState extends Equatable {
     this.groupId,
     this.typingUserNames = const [],
     this.wsStatus = WsConnectionStatus.disconnected,
+    this.groupName,
+    this.members = const [],
+    this.myId,
   });
 
   ChatState copyWith({
@@ -47,6 +55,9 @@ class ChatState extends Equatable {
     int? groupId,
     List<String>? typingUserNames,
     WsConnectionStatus? wsStatus,
+    String? groupName,
+    List<GroupMember>? members,
+    int? myId,
   }) {
     return ChatState(
       status: status ?? this.status,
@@ -59,6 +70,9 @@ class ChatState extends Equatable {
       groupId: groupId ?? this.groupId,
       typingUserNames: typingUserNames ?? this.typingUserNames,
       wsStatus: wsStatus ?? this.wsStatus,
+      groupName: groupName ?? this.groupName,
+      members: members ?? this.members,
+      myId: myId ?? this.myId,
     );
   }
 
@@ -74,5 +88,8 @@ class ChatState extends Equatable {
         groupId,
         typingUserNames,
         wsStatus,
+        groupName,
+        members,
+        myId,
       ];
 }

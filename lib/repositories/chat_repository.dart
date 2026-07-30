@@ -3,6 +3,7 @@
 // "Emergency — Group Chat (Trusted)" — home context only (guest
 // intentionally not handled, per your note).
 import '../core/api_client.dart';
+import '../models/chat_group_info.dart';
 import '../models/chat_message.dart';
 
 class ChatRepository {
@@ -34,6 +35,32 @@ class ChatRepository {
     final root =
         (res['data'] is Map<String, dynamic>) ? res['data'] as Map<String, dynamic> : res;
     return ChatMessageDto.fromJson(root);
+  }
+
+  // ── NEW — group name/id + member roster ─────────────────────────────────
+  // Neither of these was being called before, which is why the chat header
+  // showed hardcoded placeholder text ("Community Group" / "You, Zein and
+  // Yosef") instead of anything real.
+
+  /// GET /emergency/chats — per the collection's documented flow this is
+  /// meant to be called first; it gives the home context's real
+  /// `group_name`/`group_id` up front, rather than only inferring group_id
+  /// from chat-page metadata after the fact.
+  Future<List<ChatContextSummary>> listMyChats() async {
+    final res = await _api.get('/emergency/chats');
+    final list = (res['data'] is List) ? res['data'] as List : const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ChatContextSummary.fromJson)
+        .toList();
+  }
+
+  /// GET /emergency/my-group/members — includes `last_seen_at`/`is_online`
+  /// per member, per the Postman collection's description of this endpoint.
+  Future<List<GroupMember>> getHomeGroupMembers() async {
+    final res = await _api.get('/emergency/my-group/members');
+    final list = (res['data'] is List) ? res['data'] as List : const [];
+    return list.whereType<Map<String, dynamic>>().map(GroupMember.fromJson).toList();
   }
 
   // ── NEW — realtime-supporting endpoints ──────────────────────────────────

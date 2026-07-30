@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/api_exception.dart';
 import '../../core/token_storage.dart';
 import '../../core/websocket_service.dart';
+import '../../models/chat_group_info.dart';
 import '../../models/chat_message.dart';
 import '../../repositories/chat_repository.dart';
 import 'chat_state.dart';
@@ -47,6 +48,35 @@ class ChatCubit extends Cubit<ChatState> {
     _myEmail ??= await _tokenStorage.readEmail();
     _myName ??= await _tokenStorage.readName();
 
+    // NEW — the real group name and member roster. Both are best-effort:
+    // this is what was missing before, which is why the header showed
+    // hardcoded placeholder text no matter what. Neither failing should
+    // block the actual chat from loading — the header just falls back to
+    // generic text until they succeed.
+    String? groupName = state.groupName;
+    List<GroupMember> members = state.members;
+
+    try {
+      final chats = await _repository.listMyChats();
+      ChatContextSummary? home;
+      for (final c in chats) {
+        if (c.context == 'home') {
+          home = c;
+          break;
+        }
+      }
+      groupName = home?.groupName ?? groupName;
+      _groupId ??= home?.groupId;
+    } catch (_) {
+      // fall through — messages endpoint below still works without this
+    }
+
+    try {
+      members = await _repository.getHomeGroupMembers();
+    } catch (_) {
+      // fall through — header just shows no subtitle until this succeeds
+    }
+
     try {
       final firstPage = await _repository.getHomeMessages(page: 1);
       if (isClosed) return;
@@ -66,7 +96,7 @@ class ChatCubit extends Cubit<ChatState> {
               ))
           .toList();
 
-      _groupId = page.groupId ?? firstPage.groupId;
+      _groupId ??= page.groupId ?? firstPage.groupId;
 
       emit(state.copyWith(
         status: ChatStatus.loaded,
@@ -74,6 +104,9 @@ class ChatCubit extends Cubit<ChatState> {
         currentPage: page.currentPage,
         hasMoreOlder: page.currentPage > 1,
         groupId: _groupId,
+        groupName: groupName,
+        members: members,
+        myId: _myId,
       ));
 
       if (_groupId != null) {
@@ -81,15 +114,20 @@ class ChatCubit extends Cubit<ChatState> {
         _startPresenceHeartbeat();
         _markVisibleAsRead();
       }
-      // If _groupId is still null here, the `meta.group_id` /
-      // per-message `group_id` assumption didn't pan out for this
-      // response — chat still works over REST, it just won't go
-      // realtime until sendMessage() manages to learn the id another way.
+      // If _groupId is still null here, neither "List My Chats" nor the
+      // chat-page metadata gave us one for this server response — chat
+      // still works over REST, it just won't go realtime until
+      // sendMessage() manages to learn the id another way.
     } on ApiException catch (e) {
       if (isClosed) return;
 
       if (e.statusCode == 403) {
-        emit(state.copyWith(status: ChatStatus.noHomeGroup));
+        emit(state.copyWith(
+          status: ChatStatus.noHomeGroup,
+          groupName: groupName,
+          members: members,
+          myId: _myId,
+        ));
       } else {
         emit(state.copyWith(
           status: ChatStatus.failure,
@@ -270,10 +308,11 @@ class ChatCubit extends Cubit<ChatState> {
       case '.user.typing':
         _handleUserTyping(event.data);
         break;
-      case '.message.spam-toggled':
       case '.user.presence':
-        // No UI surface for these yet in community_chat_screen.dart —
-        // safe no-op hook to build on later.
+        _handlePresence(event.data);
+        break;
+      case '.message.spam-toggled':
+        // No UI surface for this yet — safe no-op hook to build on later.
         break;
     }
   }
@@ -290,6 +329,65 @@ class ChatCubit extends Cubit<ChatState> {
     if (msg.sender == MessageSender.other) {
       _markVisibleAsRead();
     }
+
+    _upsertMemberFromSender(dto);
+  }
+
+  /// Keeps the member roster fresh using whatever a message's own `sender`
+  /// object tells us (id/name/avatar/online/last_seen) — a nice bonus on
+  /// top of `.user.presence`, and it also covers a member who joined after
+  /// we already fetched the initial roster.
+  void _upsertMemberFromSender(ChatMessageDto dto) {
+    if (dto.senderId == null) return;
+    final idx = state.members.indexWhere((m) => m.id == dto.senderId);
+
+    if (idx == -1) {
+      final newMember = GroupMember(
+        id: dto.senderId!,
+        name: dto.senderName ?? 'Member',
+        avatarUrl: dto.senderAvatarUrl,
+        isOnline: dto.senderIsOnline,
+        lastSeenAt: dto.senderLastSeenAt,
+      );
+      emit(state.copyWith(members: [...state.members, newMember]));
+      return;
+    }
+
+    final current = state.members[idx];
+    if (current.isOnline == dto.senderIsOnline &&
+        (dto.senderLastSeenAt == null || current.lastSeenAt == dto.senderLastSeenAt)) {
+      return; // nothing changed — skip an unnecessary emit
+    }
+    final updated = [...state.members];
+    updated[idx] = current.copyWith(
+      isOnline: dto.senderIsOnline,
+      lastSeenAt: dto.senderLastSeenAt ?? current.lastSeenAt,
+    );
+    emit(state.copyWith(members: updated));
+  }
+
+  /// `.user.presence` payload assumed as `{ user: {id, name}, is_online,
+  /// last_seen_at }` — matches the same fields used elsewhere; adjust the
+  /// keys here if a live sample shows otherwise.
+  void _handlePresence(Map<String, dynamic> data) {
+    final user = data['user'];
+    if (user is! Map) return;
+    final userId = int.tryParse('${user['id']}');
+    if (userId == null) return;
+
+    final isOnline = data['is_online'] == true;
+    final lastSeenRaw = data['last_seen_at']?.toString();
+    final lastSeen = lastSeenRaw != null ? DateTime.tryParse(lastSeenRaw) : null;
+
+    final idx = state.members.indexWhere((m) => m.id == userId);
+    if (idx == -1) return; // unknown member — roster will pick them up next load
+
+    final updated = [...state.members];
+    updated[idx] = updated[idx].copyWith(
+      isOnline: isOnline,
+      lastSeenAt: lastSeen ?? updated[idx].lastSeenAt,
+    );
+    emit(state.copyWith(members: updated));
   }
 
   void _handleMessageDeleted(Map<String, dynamic> data) {

@@ -110,6 +110,8 @@ class ChatMessageDto {
   final String? senderName;
   final String? senderEmail;
   final String? senderAvatarUrl;
+  final bool senderIsOnline; // NEW — mirrors GroupMember, see assumption flag below
+  final DateTime? senderLastSeenAt; // NEW
   final String content;
   final DateTime? createdAt;
   final int? groupId; // NEW — lets ChatCubit learn which channel to subscribe to
@@ -123,6 +125,8 @@ class ChatMessageDto {
     this.senderName,
     this.senderEmail,
     this.senderAvatarUrl,
+    this.senderIsOnline = false,
+    this.senderLastSeenAt,
     required this.content,
     this.createdAt,
     this.groupId,
@@ -155,6 +159,10 @@ class ChatMessageDto {
       senderName: sender?['name'] as String?,
       senderEmail: sender?['email'] as String?,
       senderAvatarUrl: sender?['avatar'] as String?,
+      senderIsOnline: toBool(sender?['is_online']),
+      senderLastSeenAt: sender?['last_seen_at'] != null
+          ? DateTime.tryParse(sender!['last_seen_at'].toString())
+          : null,
       content: (json['content'] ?? '') as String,
       createdAt: DateTime.tryParse((json['sent_at'] ?? '').toString()),
       groupId: toInt(json['group_id']),
