@@ -1,4 +1,5 @@
 import 'dart:async';
+//import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/api_exception.dart';
 import '../../core/token_storage.dart';
@@ -31,6 +32,7 @@ class ChatCubit extends Cubit<ChatState> {
   String? _channelName;
   StreamSubscription<PusherEvent>? _eventsSub;
   StreamSubscription<WsConnectionStatus>? _wsStatusSub;
+  StreamSubscription<ChannelStatus>? _channelStatusSub;
 
   Timer? _presenceTimer;
   Timer? _pollTimer;
@@ -281,37 +283,65 @@ class ChatCubit extends Cubit<ChatState> {
     final sub = _ws.subscribeToPrivateChannel(channelName);
     _eventsSub = sub.events.listen(_onRealtimeEvent);
 
+    // NEW — this is the actual fix for messages from the other person
+    // silently never arriving: the socket can report "connected" even
+    // when THIS channel's private-auth subscription failed. Polling now
+    // turns on/off based on whether the channel itself is confirmed
+    // subscribed, not just whether the raw socket is up.
+    _channelStatusSub = _ws.channelStatus.listen((cs) {
+      if (isClosed || cs.channel != channelName) return;
+      if (cs.subscribed) {
+        _stopPollingFallback();
+      } else {
+        _startPollingFallback();
+      }
+    });
+
     _wsStatusSub = _ws.connectionStatus.listen((status) {
       if (isClosed) return;
       emit(state.copyWith(wsStatus: status));
       if (status == WsConnectionStatus.unavailable) {
         _startPollingFallback();
-      } else if (status == WsConnectionStatus.connected) {
-        _stopPollingFallback();
       }
+      // Deliberately NOT stopping polling on `connected` anymore — that
+      // only means the base socket is up, not that OUR channel actually
+      // subscribed. _channelStatusSub above is the one that turns polling
+      // off, once this specific channel is confirmed live.
     });
     if (!isClosed) emit(state.copyWith(wsStatus: _ws.status));
   }
 
   void _onRealtimeEvent(PusherEvent event) {
     if (isClosed) return;
-    switch (event.event) {
-      case '.message.sent':
+    //debugPrint('[ChatCubit] realtime event: ${event.event}');
+
+    // FIXED — this was the actual bug: the server sends bare event names
+    // ("message.sent", "user.typing" — confirmed from live logs), not
+    // ".message.sent" with a leading dot. The dot in the API doc describes
+    // a Laravel-Echo-client listening convention ("don't auto-prefix a
+    // namespace"), not the literal wire event name. We read the raw
+    // protocol ourselves (no Echo involved), so we match the real name.
+    // Stripping an optional leading dot here keeps this working either
+    // way, in case some other event type turns out to still have one.
+    final name = event.event.startsWith('.') ? event.event.substring(1) : event.event;
+
+    switch (name) {
+      case 'message.sent':
         _handleMessageSent(event.data);
         break;
-      case '.message.deleted':
+      case 'message.deleted':
         _handleMessageDeleted(event.data);
         break;
-      case '.messages.read':
+      case 'messages.read':
         _handleMessagesRead(event.data);
         break;
-      case '.user.typing':
+      case 'user.typing':
         _handleUserTyping(event.data);
         break;
-      case '.user.presence':
+      case 'user.presence':
         _handlePresence(event.data);
         break;
-      case '.message.spam-toggled':
+      case 'message.spam-toggled':
         // No UI surface for this yet — safe no-op hook to build on later.
         break;
     }
@@ -321,7 +351,14 @@ class ChatCubit extends Cubit<ChatState> {
     final dto = ChatMessageDto.fromJson(data);
     // Doc: "أضف الرسالة للقائمة (تجنّب تكرار id)" — dedupe by id, which
     // also covers our own message echoing back to us over the socket.
-    if (state.messages.any((m) => m.id == dto.id)) return;
+    final alreadyHave = state.messages.any((m) => m.id == dto.id);
+    // DEBUG — if dto.id keeps printing as an empty string, the payload's
+    // id field isn't where ChatMessageDto.fromJson expects it, and every
+    // message after the first ends up wrongly deduped against a prior
+    // empty-id placeholder. Remove once confirmed fine.
+    //debugPrint('[ChatCubit] message.sent id="${dto.id}" '
+     //   'sender=${dto.senderName} alreadyHave=$alreadyHave');
+    if (alreadyHave) return;
 
     final msg = chatMessageFromDto(dto, myId: _myId, myEmail: _myEmail, myName: _myName);
     emit(state.copyWith(messages: [...state.messages, msg]));
@@ -507,6 +544,7 @@ class ChatCubit extends Cubit<ChatState> {
     _typingStopTimer?.cancel();
     _eventsSub?.cancel();
     _wsStatusSub?.cancel();
+    _channelStatusSub?.cancel();
     if (_typingActive) _repository.sendTyping(false);
     // Unsubscribe our channel only — WebSocketService.instance is shared
     // app-wide (e.g. for SOS realtime later), so we never disconnect() it

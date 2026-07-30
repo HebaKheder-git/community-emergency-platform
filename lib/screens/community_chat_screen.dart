@@ -15,6 +15,7 @@ import '../cubits/auth/auth_state.dart';
 import '../widgets/unverified_access_notice.dart';
 import '../cubits/chat/chat_cubit.dart';
 import '../cubits/chat/chat_state.dart';
+import '../core/chat_notification_listener.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // CommunityChatScreen
@@ -69,6 +70,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
   @override
   void initState() {
     super.initState();
+    ChatNotificationListener.instance.isChatScreenActive = true; // NEW
     _chatCubit.loadMessages();
     _scrollController.addListener(_onScroll);
     _textController.addListener(() {
@@ -87,6 +89,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
 
   @override
   void dispose() {
+    ChatNotificationListener.instance.isChatScreenActive = false; // NEW
     _textController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();

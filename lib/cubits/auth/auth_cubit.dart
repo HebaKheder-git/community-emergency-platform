@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/api_exception.dart';
+import '../../core/chat_notification_listener.dart'; // NEW
 import '../../repositories/auth_repository.dart';
 import '../../repositories/profile_repository.dart';
 import 'auth_state.dart';
@@ -66,6 +67,14 @@ class AuthCubit extends Cubit<AuthState> {
       } catch (_) {}
 
       emit(state.copyWith(status: AuthStatus.registerVerified));
+
+      // NOTE: unlike login() below, this success path does NOT start
+      // ChatNotificationListener — verifyRegistrationCode() doesn't return
+      // roles/an id the way getMe() does, and this screen may or may not
+      // navigate straight to HomeScreen depending on your flow. If it
+      // does skip a subsequent login, add the same
+      // `ChatNotificationListener.instance.start();` call at whatever
+      // point after this that the user actually lands on HomeScreen.
     } on ApiException catch (e) {
       emit(state.copyWith(status: AuthStatus.failure, errorMessage: e.message));
     }
@@ -104,6 +113,14 @@ class AuthCubit extends Cubit<AuthState> {
           roles: roles,
           permissions: permissions,
         ));
+
+      // NEW — start listening for home-group chat messages right after
+      // login, so a notification can fire even while the user is
+      // browsing other tabs, not only while CommunityChatScreen itself is
+      // open. Deliberately not awaited: it does its own network call
+      // (listMyChats) and login() shouldn't be held up by it — screens
+      // awaiting login() should still navigate away immediately.
+      ChatNotificationListener.instance.start();
       } on ApiException catch (e) {
         emit(state.copyWith(
           status: AuthStatus.failure,
@@ -120,6 +137,11 @@ class AuthCubit extends Cubit<AuthState> {
     } on ApiException {
       // Local session is cleared regardless — see AuthRepository.logout.
     } finally {
+      // NEW — stop listening so a different user logging in on this same
+      // device afterwards can't receive notifications meant for this
+      // account (and so we're not left subscribed to a channel we no
+      // longer have a valid token for).
+      ChatNotificationListener.instance.stop();
       emit(const AuthState(status: AuthStatus.loggedOut));
     }
   }

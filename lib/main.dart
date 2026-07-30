@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'core/token_storage.dart';
+import 'core/chat_notification_listener.dart';
 import 'cubits/auth/auth_cubit.dart';
 import 'cubits/auth/auth_state.dart';
 import 'cubits/trust_verification/trust_verification_cubit.dart';
@@ -12,7 +13,11 @@ void main() {
   runApp(const EmergencyAuthApp());
 }
 
-class EmergencyAuthApp extends StatelessWidget {
+// CHANGED: StatelessWidget -> StatefulWidget so it can host a
+// WidgetsBindingObserver (see _EmergencyAuthAppState below). The static
+// cubit instances stay exactly as they were — they're app-wide singletons,
+// unrelated to whether the widget itself is stateful.
+class EmergencyAuthApp extends StatefulWidget {
   const EmergencyAuthApp({super.key});
 
   // Single shared instances for the whole app lifetime. Every screen that
@@ -22,18 +27,76 @@ class EmergencyAuthApp extends StatelessWidget {
   // never-provided cubit and crashing.
   static final TrustVerificationCubit trustVerificationCubit =
       TrustVerificationCubit();
-  static final AuthCubit authCubit = AuthCubit(); // NEW
+  static final AuthCubit authCubit = AuthCubit();
+
+  @override
+  State<EmergencyAuthApp> createState() => _EmergencyAuthAppState();
+}
+
+class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // NEW — this is the actual fix for "verification status / roles don't
+  // update until I fully close and reopen the app". AuthCubit and
+  // TrustVerificationCubit only ever got fetched once, at cold start or at
+  // login, and nothing refreshed them after that. Re-fetching here every
+  // time the app comes back to the foreground means both cubits emit
+  // fresh state, and — because every screen already reads them via the
+  // SAME shared instances above — everything currently on screen
+  // re-renders with the update automatically. No other file needs to
+  // change for this part.
+  //
+  // Covers all three ways a session can start (cold-start restore, login,
+  // registration) uniformly, since it checks the actual saved token rather
+  // than tracking "did _hasValidSession() run" — so it also covers the
+  // fresh-registration gap from earlier for anything that happens AFTER
+  // that first session's first background/foreground cycle. It does not
+  // retroactively start ChatNotificationListener though — that's a
+  // separate, one-time subscription, not something to redo on every
+  // resume; see chat_notification_listener.dart for that specific gap.
+  Future<void> _refreshSessionIfLoggedIn() async {
+    final hasToken = await TokenStorage().isLoggedIn;
+    if (!hasToken) return; // sitting on SignUp/Login — nothing to refresh
+
+    await EmergencyAuthApp.authCubit.fetchMe();
+    await EmergencyAuthApp.trustVerificationCubit.loadMine();
+
+    // KNOWN LIMITATION: if fetchMe() comes back with AuthStatus.failure
+    // here (token was revoked server-side while backgrounded), we don't
+    // currently force a navigation back to SignUpScreen — HomeScreen was
+    // already built once by _hasValidSession() and won't swap itself out
+    // just because AuthState changes later. Handling that properly needs
+    // a global auth-guard (e.g. a navigatorKey the whole app routes
+    // through) rather than a one-line fix — flag if you want that built.
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshSessionIfLoggedIn();
+    }
+  }
 
   Future<bool> _hasValidSession() async {
     final hasLocalToken = await TokenStorage().isLoggedIn;
     if (!hasLocalToken) return false;
 
-    // NEW — authCubit.fetchMe() both confirms the token is still accepted
-    // by the backend AND populates authCubit.state.roles (needed for
-    // isTrusted), replacing the old throwaway AuthRepository().getMe()
-    // call so we don't hit /me twice for the same purpose.
-    await authCubit.fetchMe();
-    if (authCubit.state.status == AuthStatus.failure) {
+    // authCubit.fetchMe() both confirms the token is still accepted by the
+    // backend AND populates authCubit.state.roles (needed for isTrusted),
+    // replacing the old throwaway AuthRepository().getMe() call so we
+    // don't hit /me twice for the same purpose.
+    await EmergencyAuthApp.authCubit.fetchMe();
+    if (EmergencyAuthApp.authCubit.state.status == AuthStatus.failure) {
       // Token expired/revoked server-side — clear it and send to sign up.
       await TokenStorage().clearAll();
       return false;
@@ -41,7 +104,15 @@ class EmergencyAuthApp extends StatelessWidget {
 
     // Only worth hitting /trust-verification/me once we know we're
     // actually authenticated.
-    await trustVerificationCubit.loadMine();
+    await EmergencyAuthApp.trustVerificationCubit.loadMine();
+
+    // Cold-start path for chat notifications: the user already has a
+    // valid session (e.g. reopened the app after being fully closed), so
+    // start listening for home-group chat messages now rather than only
+    // after their next explicit login. Best-effort — see
+    // chat_notification_listener.dart if this needs to be revisited.
+    ChatNotificationListener.instance.start();
+
     return true;
   }
 
@@ -49,8 +120,10 @@ class EmergencyAuthApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider<TrustVerificationCubit>.value(value: trustVerificationCubit),
-        BlocProvider<AuthCubit>.value(value: authCubit), // NEW
+        BlocProvider<TrustVerificationCubit>.value(
+          value: EmergencyAuthApp.trustVerificationCubit,
+        ),
+        BlocProvider<AuthCubit>.value(value: EmergencyAuthApp.authCubit),
       ],
       child: MaterialApp(
         title: 'Soteria – Emergency Response',
