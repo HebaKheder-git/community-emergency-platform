@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme/app_theme.dart';
-import '../widgets/bottom_nav_bar.dart';
 import '../models/chat_message.dart';
 import '../models/chat_group_info.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,7 +14,6 @@ import '../cubits/auth/auth_state.dart';
 import '../widgets/unverified_access_notice.dart';
 import '../cubits/chat/chat_cubit.dart';
 import '../cubits/chat/chat_state.dart';
-import '../core/chat_notification_listener.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // CommunityChatScreen
@@ -39,20 +37,13 @@ import '../core/chat_notification_listener.dart';
 // ════════════════════════════════════════════════════════════════════════════
 
 class CommunityChatScreen extends StatefulWidget {
-  /// Bottom-nav index tracking; the parent HomeScreen passes this down so
-  /// the nav bar stays in sync across tabs.
-  final int selectedNavIndex;
-  final ValueChanged<int> onNavTap;
-
-  /// Whether there are unread messages from others (controls the red dot).
-  final bool hasUnread;
-
-  const CommunityChatScreen({
-    super.key,
-    required this.selectedNavIndex,
-    required this.onNavTap,
-    this.hasUnread = false,
-  });
+  // CHANGED — no more selectedNavIndex/onNavTap/hasUnread params. This
+  // screen used to render its own Scaffold + bottom nav bar (as if it were
+  // a standalone pushed route) and needed those to keep that nav bar in
+  // sync. Now it's just body content living inside HomeScreen's
+  // IndexedStack — HomeScreen owns the Scaffold, the nav bar, and all tab
+  // switching. See home_screen.dart for the new structure.
+  const CommunityChatScreen({super.key});
 
   @override
   State<CommunityChatScreen> createState() => _CommunityChatScreenState();
@@ -70,13 +61,17 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
   @override
   void initState() {
     super.initState();
-    ChatNotificationListener.instance.isChatScreenActive = true; // NEW
+    // CHANGED — no longer touches ChatNotificationListener here. With
+    // IndexedStack, this screen is built once and stays mounted for the
+    // whole session (initState only fires once, ever), so it can't
+    // reliably answer "is chat visible right now" anymore — HomeScreen's
+    // _onNavTap is the single source of truth for that now.
     _chatCubit.loadMessages();
     _scrollController.addListener(_onScroll);
     _textController.addListener(() {
       final hasText = _textController.text.trim().isNotEmpty;
       if (hasText != _hasText) setState(() => _hasText = hasText);
-      _chatCubit.onTypingTextChanged(_textController.text); // NEW — drives the typing indicator for others
+      _chatCubit.onTypingTextChanged(_textController.text); // drives the typing indicator for others
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
   }
@@ -89,7 +84,9 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
 
   @override
   void dispose() {
-    ChatNotificationListener.instance.isChatScreenActive = false; // NEW
+    // NOTE: with IndexedStack keeping this screen permanently mounted,
+    // dispose() now effectively only runs when the whole app/HomeScreen is
+    // torn down (e.g. logout) — not on ordinary tab switches anymore.
     _textController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -287,20 +284,25 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
           }
         },
         builder: (context, chatState) {
-          return Scaffold(
-            backgroundColor: const Color(0xFFF0F0F0),
-            appBar: _buildAppBar(chatState), // CHANGED — now built from real state
-            body: BlocBuilder<AuthCubit, AuthState>(
-              builder: (context, authState) {
-                final verified = authState.isTrusted;
-                if (!verified) return const UnverifiedAccessNotice();
-                return _buildChatBody(chatState); // CHANGED — extracted, uses outer chatState
-              },
-            ),
-            bottomNavigationBar: SoteriaBottomNav(
-              selectedIndex: widget.selectedNavIndex,
-              onTap: widget.onNavTap,
-              chatHasUnread: false,
+          // CHANGED — no more Scaffold/bottomNavigationBar here; HomeScreen
+          // owns those now (see home_screen.dart). This just returns the
+          // header + body content as a plain Column, filling whatever
+          // space HomeScreen's IndexedStack gives it.
+          return Container(
+            color: const Color(0xFFF0F0F0),
+            child: Column(
+              children: [
+                _buildAppBar(chatState),
+                Expanded(
+                  child: BlocBuilder<AuthCubit, AuthState>(
+                    builder: (context, authState) {
+                      final verified = authState.isTrusted;
+                      if (!verified) return const UnverifiedAccessNotice();
+                      return _buildChatBody(chatState);
+                    },
+                  ),
+                ),
+              ],
             ),
           );
         },
@@ -309,6 +311,9 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
   }
 
   // NEW — header now shows the real group name/members and is tappable.
+  // Returns a PreferredSize widget (originally sized for Scaffold.appBar);
+  // it renders fine as a plain Column child too — the preferredSize hint
+  // is just ignored by Column, which is harmless here.
   PreferredSizeWidget _buildAppBar(ChatState chatState) {
     final anyOnline = chatState.members.any((m) => m.isOnline && m.id != chatState.myId);
 

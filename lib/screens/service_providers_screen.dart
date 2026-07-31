@@ -2,7 +2,6 @@
 
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import '../widgets/bottom_nav_bar.dart';
 import '../widgets/service_provider_card.dart';
 import '../models/service_provider.dart';
 import '../models/marketplace.dart' show MarketLocation, MarketLocationX;
@@ -29,14 +28,13 @@ import '../widgets/unverified_access_notice.dart';
 // ════════════════════════════════════════════════════════════════════════════
 
 class ServiceProvidersScreen extends StatefulWidget {
-  final int selectedNavIndex;
-  final ValueChanged<int> onNavTap;
-
-  const ServiceProvidersScreen({
-    super.key,
-    this.selectedNavIndex = 3,
-    required this.onNavTap,
-  });
+  // CHANGED — no more selectedNavIndex/onNavTap params. This screen used
+  // to render its own Scaffold + bottom nav bar (as if it were a
+  // standalone pushed route) and needed those to keep that nav bar in
+  // sync. Now it's just body content living inside HomeScreen's
+  // IndexedStack — HomeScreen owns the Scaffold, the nav bar, and all tab
+  // switching. See home_screen.dart for the new structure.
+  const ServiceProvidersScreen({super.key});
 
   @override
   State<ServiceProvidersScreen> createState() =>
@@ -233,133 +231,134 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen> {
   Widget build(BuildContext context) {
     final providers = _filtered;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF0F0F0),
-      body: BlocBuilder<AuthCubit, AuthState>(
+    // CHANGED — no more Scaffold/bottomNavigationBar here; HomeScreen owns
+    // those now (see home_screen.dart). This just returns the filter bar +
+    // list (or the unverified notice) as a plain Container, filling
+    // whatever space HomeScreen's IndexedStack gives it.
+    return Container(
+      color: const Color(0xFFF0F0F0),
+      child: BlocBuilder<AuthCubit, AuthState>(
         builder: (context, authState) {
           final verified = authState.isTrusted;
-          if (!verified){
-            return UnverifiedAccessNotice();}
-        return SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // ── Filter row ───────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-              child: Row(
-                children: [
-                  const Text(
-                    'Filter:',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryRed,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Container(
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(23),
-                        border: Border.all(color: AppColors.borderGrey),
+          if (!verified) {
+            return const UnverifiedAccessNotice();
+          }
+          return SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // ── Filter row ───────────────────────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                  child: Row(
+                    children: [
+                      const Text(
+                        'Filter:',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryRed,
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _FilterPill(
-                              label: _selectedCategory == ServiceCategory.all
-                                  ? 'Select service category'
-                                  : _selectedCategory.label,
-                              onTap: _pickCategory,
-                            ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Container(
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(23),
+                            border: Border.all(color: AppColors.borderGrey),
                           ),
-                          Container(
-                            width: 1,
-                            height: 22,
-                            color: AppColors.borderGrey,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _FilterPill(
+                                  label: _selectedCategory == ServiceCategory.all
+                                      ? 'Select service category'
+                                      : _selectedCategory.label,
+                                  onTap: _pickCategory,
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 22,
+                                color: AppColors.borderGrey,
+                              ),
+                              Expanded(
+                                child: _FilterPill(
+                                  label: _selectedLocation == MarketLocation.all
+                                      ? 'Select location'
+                                      : _selectedLocation.label,
+                                  onTap: _pickLocation,
+                                ),
+                              ),
+                            ],
                           ),
-                          Expanded(
-                            child: _FilterPill(
-                              label: _selectedLocation == MarketLocation.all
-                                  ? 'Select location'
-                                  : _selectedLocation.label,
-                              onTap: _pickLocation,
-                            ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: _openCombinedFilterSheet,
+                        behavior: HitTestBehavior.opaque,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Icon(
+                            Icons.filter_alt_outlined,
+                            color: AppColors.primaryRed,
+                            size: 28,
                           ),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  GestureDetector(
-                    onTap: _openCombinedFilterSheet,
-                    behavior: HitTestBehavior.opaque,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Icon(
-                        Icons.filter_alt_outlined,
-                        color: AppColors.primaryRed,
-                        size: 28,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // ── Result count ─────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: RichText(
-                text: TextSpan(
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: AppColors.textGrey,
-                  ),
-                  children: [
-                    const TextSpan(text: 'Showing Total '),
-                    TextSpan(
-                      text: '${providers.length}',
-                      style: const TextStyle(
-                        color: AppColors.primaryRed,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const TextSpan(text: ' service provider'),
-                  ],
                 ),
-              ),
-            ),
 
-            // ── List ──────────────────────────────────────────────────────
-            Expanded(
-              child: providers.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'No service providers match these filters.',
-                        style: TextStyle(color: AppColors.textGrey),
+                // ── Result count ─────────────────────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textGrey,
                       ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                      itemCount: providers.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 16),
-                      itemBuilder: (context, index) {
-                        return ServiceProviderCard(provider: providers[index]);
-                      },
+                      children: [
+                        const TextSpan(text: 'Showing Total '),
+                        TextSpan(
+                          text: '${providers.length}',
+                          style: const TextStyle(
+                            color: AppColors.primaryRed,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const TextSpan(text: ' service provider'),
+                      ],
                     ),
+                  ),
+                ),
+
+                // ── List ──────────────────────────────────────────────────────
+                Expanded(
+                  child: providers.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No service providers match these filters.',
+                            style: TextStyle(color: AppColors.textGrey),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                          itemCount: providers.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 16),
+                          itemBuilder: (context, index) {
+                            return ServiceProviderCard(provider: providers[index]);
+                          },
+                        ),
+                ),
+              ],
             ),
-          ],
-        ),
-      );
-      },
-),
-      bottomNavigationBar: SoteriaBottomNav(
-        selectedIndex: widget.selectedNavIndex,
-        onTap: widget.onNavTap,
+          );
+        },
       ),
     );
   }

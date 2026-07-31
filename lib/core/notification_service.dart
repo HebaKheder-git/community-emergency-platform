@@ -18,6 +18,7 @@
 
 import 'dart:io';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 class NotificationService {
   NotificationService._internal();
@@ -94,8 +95,25 @@ class NotificationService {
     required String senderName,
     required String message,
   }) async {
-    if (!_initialized) await initialize();
+    debugPrint('[Notif] showChatMessageNotification called');
+    if (!_initialized) {
+      debugPrint('[Notif] Not initialized – initializing now');
+      await initialize();
+    }
+    // التحقق من صلاحية الإشعارات في أندرويد (اختياري لكنه مفيد)
+    if (Platform.isAndroid) {
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
+      final enabled = await androidImpl?.areNotificationsEnabled();
+      
+      if (enabled != true) {
+        debugPrint('[Notif] Notifications disabled');
+        return;
+      }
+    }
+
+
+    debugPrint('[Notif] Building notification details...');
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         _channelId,
@@ -119,13 +137,18 @@ class NotificationService {
     // the shade like any normal chat app, rather than each new message
     // overwriting the last one.
     final id = DateTime.now().millisecondsSinceEpoch.remainder(1 << 31);
+    debugPrint('[Notif] Showing notification id=$id');
 
-    await _plugin.show(
-      id: id,
-      title: '$groupName • Soteria',
-      body: '$senderName: ${_truncate(message, 120)}',
-      notificationDetails: details,
-    );
+    try{
+      await _plugin.show(
+        id: id,
+        title: '$groupName • Soteria',
+        body: '$senderName: ${_truncate(message, 120)}',
+        notificationDetails: details,
+      );
+    } catch (e) {
+      debugPrint('[Notif] Error showing notification: $e');
+    }
   }
 
   static String _truncate(String text, int maxLength) {

@@ -349,15 +349,15 @@ class ChatCubit extends Cubit<ChatState> {
 
   void _handleMessageSent(Map<String, dynamic> data) {
     final dto = ChatMessageDto.fromJson(data);
-    // Doc: "أضف الرسالة للقائمة (تجنّب تكرار id)" — dedupe by id, which
-    // also covers our own message echoing back to us over the socket.
+    // If it's my own message, ignore – we already have it optimistically
+    if (dto.senderId == _myId) return;
+   // OLDCOMMENT: DEBUG — if dto.id keeps printing as an empty string, the payload's
+    //OLDCOMMENT: id field isn't where ChatMessageDto.fromJson expects it, and every
+    //OLDCOMMENT: message after the first ends up wrongly deduped against a prior
+    //OLDCOMMENT: empty-id placeholder. Remove once confirmed fine.
+    //OLDCOMMENT:debugPrint('[ChatCubit] message.sent id="${dto.id}" '
+     //OLDCOMMENT:   'sender=${dto.senderName} alreadyHave=$alreadyHave');
     final alreadyHave = state.messages.any((m) => m.id == dto.id);
-    // DEBUG — if dto.id keeps printing as an empty string, the payload's
-    // id field isn't where ChatMessageDto.fromJson expects it, and every
-    // message after the first ends up wrongly deduped against a prior
-    // empty-id placeholder. Remove once confirmed fine.
-    //debugPrint('[ChatCubit] message.sent id="${dto.id}" '
-     //   'sender=${dto.senderName} alreadyHave=$alreadyHave');
     if (alreadyHave) return;
 
     final msg = chatMessageFromDto(dto, myId: _myId, myEmail: _myEmail, myName: _myName);

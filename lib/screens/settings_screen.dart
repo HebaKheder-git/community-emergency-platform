@@ -28,7 +28,6 @@
 
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import '../widgets/bottom_nav_bar.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
@@ -43,14 +42,13 @@ import 'login_screen.dart';
 import '../repositories/auth_repository.dart';
 
 class SettingsScreen extends StatefulWidget {
-  final int selectedNavIndex;
-  final ValueChanged<int> onNavTap;
-
-  const SettingsScreen({
-    super.key,
-    required this.selectedNavIndex,
-    required this.onNavTap,
-  });
+  // CHANGED — no more selectedNavIndex/onNavTap params. This screen used
+  // to render its own Scaffold + bottom nav bar (as if it were a
+  // standalone pushed route) and needed those to keep that nav bar in
+  // sync. Now it's just body content living inside HomeScreen's
+  // IndexedStack — HomeScreen owns the Scaffold, the nav bar, and all tab
+  // switching. See home_screen.dart for the new structure.
+  const SettingsScreen({super.key});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -309,9 +307,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF0F0F0),
-      body: SafeArea(
+    // CHANGED — no more Scaffold/bottomNavigationBar here; HomeScreen owns
+    // those now (see home_screen.dart). This just returns the settings
+    // content as a plain Container, filling whatever space HomeScreen's
+    // IndexedStack gives it.
+    return Container(
+      color: const Color(0xFFF0F0F0),
+      child: SafeArea(
         child: Column(
           children: [
             // ── Title ───────────────────────────────────────────────────────
@@ -574,11 +576,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-      ),
-
-      bottomNavigationBar: SoteriaBottomNav(
-        selectedIndex: widget.selectedNavIndex,
-        onTap: widget.onNavTap,
       ),
     );
   }

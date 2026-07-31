@@ -27,8 +27,9 @@ class GroupMember {
 
   factory GroupMember.fromJson(Map<String, dynamic> json) {
     int toInt(dynamic v) => v == null ? 0 : (int.tryParse(v.toString()) ?? 0);
+
     return GroupMember(
-      id: toInt(json['id']),
+      id: toInt(json['user_id']), // <-- التعديل هنا
       name: (json['name'] ?? '').toString(),
       avatarUrl: json['avatar']?.toString(),
       isOnline: json['is_online'] == true,

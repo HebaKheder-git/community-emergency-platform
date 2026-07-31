@@ -47,12 +47,25 @@ class ChatNotificationListener {
   String? _groupNameCache;
   int? _myId;
 
-  /// CommunityChatScreen sets this true/false in initState/dispose so we
-  /// don't show a redundant system notification for a message the user is
-  /// already looking at directly in the chat.
+  /// CHANGED — this is now set from ONE place: HomeScreen's `_onNavTap`,
+  /// based on whether the Chat tab is currently selected in its
+  /// IndexedStack. It is deliberately NOT managed from inside
+  /// CommunityChatScreen's own initState/dispose anymore — with
+  /// IndexedStack, that screen is built once and stays mounted for the
+  /// whole session, so its lifecycle methods aren't a reliable "is this
+  /// visible right now" signal (that was the root cause of notifications
+  /// staying suppressed after navigating away).
   bool isChatScreenActive = false;
 
-  bool get isRunning => _channelName != null;
+  /// Convenience wrapper so call sites can write
+  /// `ChatNotificationListener.setChatScreenActive(...)` without going
+  /// through `.instance` — writes to the exact same field `_onEvent`
+  /// reads below, so there's only ever one source of truth.
+  static void setChatScreenActive(bool active) {
+    instance.isChatScreenActive = active;
+  }
+
+  bool get isRunning => _channelName != null && _eventsSub != null;
 
   /// Best-effort: reads the logged-in user's id, looks up the home group's
   /// id/name, and starts listening. Safe to call more than once (e.g. once
@@ -66,6 +79,7 @@ class ChatNotificationListener {
 
     int? groupId;
     String? groupName;
+    // 1) Try to get the home group from the chats endpoint first
     try {
       final chats = await _repository.listMyChats();
       for (final c in chats) {
@@ -79,8 +93,18 @@ class ChatNotificationListener {
       // No active home group yet, or the call failed — nothing to
       // subscribe to right now. Fine to call start() again later (e.g.
       // once the user actually joins a group).
-      return;
+      // ignore and continue to fallback
     }
+
+    // 2) Fallback to the messages endpoint
+    if (groupId == null) {
+      try {
+        final page = await _repository.getHomeMessages(page: 1);
+        groupId = page.groupId;
+// groupName ??= page.groupName;
+      } catch (_) {}
+    }
+
     if (groupId == null) return;
 
     _groupNameCache = groupName;

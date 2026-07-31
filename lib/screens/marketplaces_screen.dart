@@ -2,7 +2,6 @@
 
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import '../widgets/bottom_nav_bar.dart';
 import '../widgets/filter_dropdown.dart';
 import '../models/marketplace.dart';
 import 'marketplace_detail_screen.dart';
@@ -27,16 +26,13 @@ import 'marketplace_detail_screen.dart';
 // ════════════════════════════════════════════════════════════════════════════
 
 class MarketplacesScreen extends StatefulWidget {
-  /// Currently selected bottom-nav index, forwarded from the parent so
-  /// the nav bar highlights "Marketplaces" correctly when pushed.
-  final int selectedNavIndex;
-  final ValueChanged<int> onNavTap;
-
-  const MarketplacesScreen({
-    super.key,
-    this.selectedNavIndex = 2,
-    required this.onNavTap,
-  });
+  // CHANGED — no more selectedNavIndex/onNavTap params. This screen used
+  // to render its own Scaffold + bottom nav bar (as if it were a
+  // standalone pushed route) and needed those to keep that nav bar in
+  // sync. Now it's just body content living inside HomeScreen's
+  // IndexedStack — HomeScreen owns the Scaffold, the nav bar, and all tab
+  // switching. See home_screen.dart for the new structure.
+  const MarketplacesScreen({super.key});
 
   @override
   State<MarketplacesScreen> createState() => _MarketplacesScreenState();
@@ -227,9 +223,13 @@ class _MarketplacesScreenState extends State<MarketplacesScreen> {
   Widget build(BuildContext context) {
     final results = _filteredMarketplaces;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF0F0F0),
-      body: SafeArea(
+    // CHANGED — no more Scaffold/bottomNavigationBar here; HomeScreen owns
+    // those now (see home_screen.dart). This just returns the filter bar +
+    // grid as a plain Container, filling whatever space HomeScreen's
+    // IndexedStack gives it.
+    return Container(
+      color: const Color(0xFFF0F0F0),
+      child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -344,10 +344,6 @@ class _MarketplacesScreenState extends State<MarketplacesScreen> {
             ),
           ],
         ),
-      ),
-      bottomNavigationBar: SoteriaBottomNav(
-        selectedIndex: widget.selectedNavIndex,
-        onTap: widget.onNavTap,
       ),
     );
   }

@@ -6,18 +6,39 @@ import 'notifications_screen.dart';
 import 'community_chat_screen.dart';
 import 'marketplaces_screen.dart';
 import 'service_providers_screen.dart';
-import 'settings_screen.dart'; // ← NEW
+import 'settings_screen.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
 import '../widgets/home_unverified_content.dart';
-import 'home_location_search_screen.dart'; // ← NEW: Search for Group entry point
-import '../cubits/emergency_group/emergency_group_cubit.dart'; // NEW
-import '../cubits/emergency_group/emergency_group_state.dart'; // NEW
-import '../widgets/home_not_joined_group_content.dart'; // NEW
+import 'home_location_search_screen.dart';
+import '../cubits/emergency_group/emergency_group_cubit.dart';
+import '../cubits/emergency_group/emergency_group_state.dart';
+import '../widgets/home_not_joined_group_content.dart';
+import '../core/chat_notification_listener.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
-// HomeScreen — Emergency Request (SOS) Screen
+// HomeScreen — the persistent bottom-tab "shell" for the whole app.
+//
+// CHANGED (this whole file): every bottom-nav tab used to be pushed as its
+// own full-screen route via Navigator.push, each with its OWN Scaffold +
+// bottom nav bar. That's the wrong pattern for a bottom-tab UI —
+// Navigator.push doesn't dispose the screen underneath, it just covers it,
+// so "which tab is actually visible" ended up depending on several
+// different, not-always-agreeing code paths (this screen's nav bar, each
+// pushed screen's OWN embedded nav bar calling back into _onNavTap, and the
+// system back button which bypassed all of that custom logic entirely).
+// That's what was leaving ChatNotificationListener's active flag stuck.
+//
+// FIXED, now for ALL five tabs (Home, Chat, Marketplaces, Service
+// providers, Settings): they all live inside a single persistent
+// IndexedStack in ONE Scaffold, switched purely by index — no
+// Navigator.push, no separate screen-level Scaffolds/nav bars, no lifecycle
+// timing to get wrong. "Which tab is active" (and therefore whether chat
+// notifications should be suppressed) is decided in exactly one place:
+// _onNavTap. Every tab now stays mounted for the life of the app, so each
+// tab's own state (scroll position, filters, form state, etc.) survives
+// switching away and back, the same way it already did for Chat.
 // ════════════════════════════════════════════════════════════════════════════
 
 class HomeScreen extends StatefulWidget {
@@ -37,13 +58,9 @@ class _HomeScreenState extends State<HomeScreen>
   bool _isSosPressing = false;
 
   /// Set to true whenever a new message arrives from another participant.
-  /// Cleared when the user opens the Chat screen.
+  /// Cleared when the user opens the Chat tab.
   bool _chatHasUnread = true; // start as true to match Figma
 
-  // NEW — separate from AuthCubit's verified check: tracks whether this
-  // verified user already belongs to a home emergency group. Created here
-  // (same pattern as ChatCubit in CommunityChatScreen) and provided to the
-  // widget tree via BlocProvider.value in build().
   final EmergencyGroupCubit _groupCubit = EmergencyGroupCubit();
 
   // Pulse animation
@@ -71,13 +88,16 @@ class _HomeScreenState extends State<HomeScreen>
       CurvedAnimation(parent: _pulseController, curve: Curves.easeOut),
     );
 
-    _groupCubit.loadHomeGroup(); // NEW — checks GET /emergency/my-group
+    _groupCubit.loadHomeGroup(); // checks GET /emergency/my-group
+
+    // Starts false since we open on the Home tab (index 0), not Chat.
+    ChatNotificationListener.setChatScreenActive(_selectedNavIndex == 1);
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
-    _groupCubit.close(); // NEW
+    _groupCubit.close();
     super.dispose();
   }
 
@@ -102,10 +122,6 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _isSosPressing = false);
   }
 
-  // NEW — opens the "enter home location → search for a group" flow.
-  // Only ever called from inside the `verified` branch below, so the
-  // "account must be verified" requirement is automatically satisfied —
-  // there's no path to this button while unverified.
   void _onSearchForGroupPressed() {
     Navigator.push(
       context,
@@ -113,359 +129,323 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Called when any bottom-nav item is tapped.
+  /// Called when any bottom-nav item is tapped, AND (for index 0) from the
+  /// PopScope back-button handler below.
+  ///
+  /// CHANGED — this now just switches which IndexedStack child is shown for
+  /// EVERY tab, not only Home/Chat. There's no navigation at all here
+  /// anymore, so nothing to dispose/re-create when switching tabs. This one
+  /// method is the ONLY place that ever flips the chat-active flag, and it
+  /// can't be bypassed by the system back button, because leaving Chat via
+  /// back now ALSO goes through here (see PopScope in build() below)
+  /// instead of Navigator's default pop behaviour.
   void _onNavTap(int index) {
-    if (index == 1) {
-      // Chat tab — clear unread badge and push chat screen
-      setState(() {
-        _chatHasUnread = false;
-        _selectedNavIndex = index;
-      });
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => CommunityChatScreen(
-            selectedNavIndex: 1,
-            onNavTap: (i) {
-              Navigator.pop(context);
-              _onNavTap(i);
-            },
-            hasUnread: false,
-          ),
-        ),
-      );
-    } else if (index == 2) {
-      setState(() => _selectedNavIndex = index);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => MarketplacesScreen(
-            selectedNavIndex: 2,
-            onNavTap: (i) {
-              Navigator.pop(context);
-              _onNavTap(i);
-            },
-          ),
-        ),
-      );
-    } else if (index == 3) {
-      // Service providers tab — push ServiceProvidersScreen
-      setState(() => _selectedNavIndex = index);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ServiceProvidersScreen(
-            selectedNavIndex: 3,
-            onNavTap: (i) {
-              Navigator.pop(context);
-              _onNavTap(i);
-            },
-          ),
-        ),
-      );
-    } else if (index == 4) {
-      // Settings tab — push SettingsScreen
-      setState(() => _selectedNavIndex = index);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SettingsScreen(
-            selectedNavIndex: 4,
-            onNavTap: (i) {
-              Navigator.pop(context);
-              _onNavTap(i);
-            },
-          ),
-        ),
-      );
-    } else {
-      setState(() => _selectedNavIndex = index);
-    }
+    ChatNotificationListener.setChatScreenActive(index == 1);
+    setState(() {
+      _selectedNavIndex = index;
+      if (index == 1) _chatHasUnread = false;
+    });
   }
 
-  // ── Build ──────────────────────────────────────────────────────────────────
-  @override
-  Widget build(BuildContext context) {
-    return BlocProvider.value( // NEW — provides _groupCubit to the subtree below
-      value: _groupCubit, // NEW
-      child: Scaffold(
-      backgroundColor: const Color(0xFFF0F0F0),
-      body: BlocBuilder<AuthCubit, AuthState>(
-        builder: (context, authState) {
-          final verified = authState.isTrusted;
-    if (!verified) {
-      // Home only:
-      return HomeUnverifiedContent(
-        userName: widget.userName,
-        onBellTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-        ),
-      );
-      // Chat / Notifications / Service providers instead use:
-      // return const SafeArea(child: UnverifiedAccessNotice());
-    }
-    // NEW — verified, but SOS/chat also require the user to belong to a
-    // home group. Same "gate first, render after" pattern as the verified
-    // check above.
-    return BlocBuilder<EmergencyGroupCubit, EmergencyGroupState>(
-      builder: (context, groupState) {
-        final checkStatus = groupState.homeGroupCheckStatus;
-        if (checkStatus == HomeGroupCheckStatus.unknown ||
-            checkStatus == HomeGroupCheckStatus.checking) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (checkStatus == HomeGroupCheckStatus.noGroup) {
-          return HomeNotJoinedGroupContent(
+  // ── Home tab content (unchanged from before, just extracted into its own
+  // method so it can be one child of the IndexedStack below) ─────────────
+  Widget _buildHomeTab() {
+    return BlocBuilder<AuthCubit, AuthState>(
+      builder: (context, authState) {
+        final verified = authState.isTrusted;
+        if (!verified) {
+          return HomeUnverifiedContent(
             userName: widget.userName,
             onBellTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const NotificationsScreen()),
             ),
-            onSearchForGroupPressed: _onSearchForGroupPressed,
           );
         }
-        // checkStatus == HomeGroupCheckStatus.hasGroup:
-        return SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // ── Header ───────────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-              child: Row(
+        return BlocBuilder<EmergencyGroupCubit, EmergencyGroupState>(
+          builder: (context, groupState) {
+            final checkStatus = groupState.homeGroupCheckStatus;
+            if (checkStatus == HomeGroupCheckStatus.unknown ||
+                checkStatus == HomeGroupCheckStatus.checking) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (checkStatus == HomeGroupCheckStatus.noGroup) {
+              return HomeNotJoinedGroupContent(
+                userName: widget.userName,
+                onBellTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                ),
+                onSearchForGroupPressed: _onSearchForGroupPressed,
+              );
+            }
+            return SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Avatar
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.borderGrey,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: const CircleAvatar(
-                      backgroundColor: Color(0xFFEDEDED),
-                      child: Icon(
-                        Icons.person_outline,
-                        color: AppColors.textDark,
-                        size: 28,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-
-                  // Notification bell with red dot
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const NotificationsScreen()),
-                      );
-                    },
-                    child: Stack(
-                      clipBehavior: Clip.none,
+                  // ── Header ───────────────────────────────────────────────
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                    child: Row(
                       children: [
-                        const Icon(
-                          Icons.notifications_none_rounded,
-                          size: 30,
-                          color: AppColors.textDark,
-                        ),
-                        Positioned(
-                          top: 0,
-                          right: 0,
-                          child: Container(
-                            width: 10,
-                            height: 10,
-                            decoration: const BoxDecoration(
-                              color: AppColors.primaryRed,
-                              shape: BoxShape.circle,
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppColors.borderGrey,
+                              width: 1.5,
                             ),
+                          ),
+                          child: const CircleAvatar(
+                            backgroundColor: Color(0xFFEDEDED),
+                            child: Icon(
+                              Icons.person_outline,
+                              color: AppColors.textDark,
+                              size: 28,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        GestureDetector(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const NotificationsScreen()),
+                            );
+                          },
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              const Icon(
+                                Icons.notifications_none_rounded,
+                                size: 30,
+                                color: AppColors.textDark,
+                              ),
+                              Positioned(
+                                top: 0,
+                                right: 0,
+                                child: Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: const BoxDecoration(
+                                    color: AppColors.primaryRed,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
 
-            // ── User name ────────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-              child: Text(
-                widget.userName,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
-              ),
-            ),
-
-            // ── Instruction text ─────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
-              child: RichText(
-                text: const TextSpan(
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: AppColors.textGrey,
-                    height: 1.6,
-                  ),
-                  children: [
-                    TextSpan(text: 'Help is just a click away!\nClick '),
-                    TextSpan(
-                      text: 'SOS button',
-                      style: TextStyle(
-                        color: AppColors.primaryRed,
-                        fontWeight: FontWeight.w700,
+                  // ── User name ────────────────────────────────────────────
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                    child: Text(
+                      widget.userName,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textDark,
                       ),
                     ),
-                    TextSpan(text: ' to call the help.'),
-                  ],
-                ),
-              ),
-            ),
-
-            // ── SOS Button (center, with pulse) ──────────────────────────────
-            Expanded(
-              child: Center(
-                child: GestureDetector(
-                  onTapDown: (_) => _startPulse(),
-                  onTapUp: (_) {
-                    _stopPulse();
-                    _onSosPressed();
-                  },
-                  onTapCancel: _stopPulse,
-                  child: AnimatedBuilder(
-                    animation: _pulseAnim,
-                    builder: (context, child) {
-                      return Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (_isSosPressing)
-                            _PulseRing(
-                              scale: _pulseAnim.value * 1.15,
-                              opacity: (1 - _pulseController.value) * 0.12,
-                              size: 230,
-                            ),
-                          if (_isSosPressing)
-                            _PulseRing(
-                              scale: _pulseAnim.value * 1.08,
-                              opacity: (1 - _pulseController.value) * 0.18,
-                              size: 230,
-                            ),
-                          if (_isSosPressing)
-                            _PulseRing(
-                              scale: _pulseAnim.value,
-                              opacity: (1 - _pulseController.value) * 0.28,
-                              size: 230,
-                            ),
-
-                          // SOS circle button
-                          Container(
-                            width: 230,
-                            height: 230,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: AppColors.primaryRed,
-                              boxShadow: _isSosPressing
-                                  ? [
-                                      BoxShadow(
-                                        color: AppColors.primaryRed
-                                            .withOpacity(0.35),
-                                        blurRadius: 24,
-                                        spreadRadius: 8,
-                                      )
-                                    ]
-                                  : [],
-                            ),
-                            alignment: Alignment.center,
-                            child: const Text(
-                              'SOS',
-                              style: TextStyle(
-                                fontSize: 44,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                letterSpacing: 4,
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
                   ),
-                ),
-              ),
-            ),
 
-            // ── "Search for Emergency Group" button removed from here ──────
-            // NEW: this button now only appears in HomeNotJoinedGroupContent
-            // (above), shown to verified users who haven't joined a group
-            // yet. A user who reaches this branch already has a group, so
-            // there's no need for the button on the SOS screen itself.
-
-            // ── Available for emergency alert toggle ─────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 16,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Available for emergency alert',
+                  // ── Instruction text ─────────────────────────────────────
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
+                    child: RichText(
+                      text: const TextSpan(
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textDark,
+                          color: AppColors.textGrey,
+                          height: 1.6,
+                        ),
+                        children: [
+                          TextSpan(text: 'Help is just a click away!\nClick '),
+                          TextSpan(
+                            text: 'SOS button',
+                            style: TextStyle(
+                              color: AppColors.primaryRed,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          TextSpan(text: ' to call the help.'),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // ── SOS Button (center, with pulse) ──────────────────────
+                  Expanded(
+                    child: Center(
+                      child: GestureDetector(
+                        onTapDown: (_) => _startPulse(),
+                        onTapUp: (_) {
+                          _stopPulse();
+                          _onSosPressed();
+                        },
+                        onTapCancel: _stopPulse,
+                        child: AnimatedBuilder(
+                          animation: _pulseAnim,
+                          builder: (context, child) {
+                            return Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                if (_isSosPressing)
+                                  _PulseRing(
+                                    scale: _pulseAnim.value * 1.15,
+                                    opacity: (1 - _pulseController.value) * 0.12,
+                                    size: 230,
+                                  ),
+                                if (_isSosPressing)
+                                  _PulseRing(
+                                    scale: _pulseAnim.value * 1.08,
+                                    opacity: (1 - _pulseController.value) * 0.18,
+                                    size: 230,
+                                  ),
+                                if (_isSosPressing)
+                                  _PulseRing(
+                                    scale: _pulseAnim.value,
+                                    opacity: (1 - _pulseController.value) * 0.28,
+                                    size: 230,
+                                  ),
+                                Container(
+                                  width: 230,
+                                  height: 230,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: AppColors.primaryRed,
+                                    boxShadow: _isSosPressing
+                                        ? [
+                                            BoxShadow(
+                                              color: AppColors.primaryRed
+                                                  .withOpacity(0.35),
+                                              blurRadius: 24,
+                                              spreadRadius: 8,
+                                            )
+                                          ]
+                                        : [],
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Text(
+                                    'SOS',
+                                    style: TextStyle(
+                                      fontSize: 44,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                      letterSpacing: 4,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
-                    Transform.scale(
-                      scale: 1.1,
-                      child: Switch(
-                        value: _availableForAlert,
-                        onChanged: (val) =>
-                            setState(() => _availableForAlert = val),
-                        activeColor: Colors.white,
-                        activeTrackColor: AppColors.primaryRed,
-                        inactiveThumbColor: Colors.white,
-                        inactiveTrackColor: AppColors.borderGrey,
-                        thumbColor: WidgetStateProperty.all(Colors.white),
+                  ),
+
+                  // ── Available for emergency alert toggle ─────────────────
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 16,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Available for emergency alert',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textDark,
+                              ),
+                            ),
+                          ),
+                          Transform.scale(
+                            scale: 1.1,
+                            child: Switch(
+                              value: _availableForAlert,
+                              onChanged: (val) =>
+                                  setState(() => _availableForAlert = val),
+                              activeColor: Colors.white,
+                              activeTrackColor: AppColors.primaryRed,
+                              inactiveThumbColor: Colors.white,
+                              inactiveTrackColor: AppColors.borderGrey,
+                              thumbColor: WidgetStateProperty.all(Colors.white),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
-      );
-      }, // NEW — closes builder: (context, groupState) {
-    ); // NEW — closes BlocBuilder<EmergencyGroupCubit, EmergencyGroupState>(
-     },
-    ),
+            );
+          },
+        );
+      },
+    );
+  }
 
-      // ── Bottom Navigation Bar ─────────────────────────────────────────────
-      bottomNavigationBar: SoteriaBottomNav(
-        selectedIndex: _selectedNavIndex,
-        onTap: _onNavTap,
-        chatHasUnread: _chatHasUnread,
+  // ── Build ──────────────────────────────────────────────────────────────────
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider.value(
+      value: _groupCubit,
+      child: PopScope<Object?>(
+        // Only let the system back button fully exit/pop this screen while
+        // on the Home tab. On any other tab, intercept it and go back to
+        // Home first instead — this is also what makes leaving the Chat
+        // tab via the phone's back button correctly clear the
+        // notification-suppression flag now, since it routes through the
+        // exact same _onNavTap(0) as tapping "Home" in the nav bar does.
+        canPop: _selectedNavIndex == 0,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          _onNavTap(0);
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFFF0F0F0),
+          // CHANGED — all five tabs are now permanently-mounted children
+          // of one IndexedStack instead of separate pushed routes.
+          // IndexedStack keeps every tab alive (just not painted when not
+          // selected), which is what makes ChatCubit's websocket
+          // subscription/scroll position/loaded messages survive
+          // switching away and back — and now does the same for
+          // Marketplaces' and Service providers' filters/scroll position
+          // and any in-progress state on Settings.
+          body: IndexedStack(
+            index: _selectedNavIndex,
+            children: [
+              _buildHomeTab(),
+              const CommunityChatScreen(),
+              const MarketplacesScreen(),
+              const ServiceProvidersScreen(),
+              const SettingsScreen(),
+            ],
+          ),
+          bottomNavigationBar: SoteriaBottomNav(
+            selectedIndex: _selectedNavIndex,
+            onTap: _onNavTap,
+            chatHasUnread: _chatHasUnread,
+          ),
+        ),
       ),
-      ), // NEW — closes Scaffold(
-    ); // NEW — closes BlocProvider.value(
+    );
   }
 }
 
