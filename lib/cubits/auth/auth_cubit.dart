@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/api_exception.dart';
 import '../../core/chat_notification_listener.dart'; // NEW
+import '../../core/fcm_service.dart'; // NEW
 import '../../repositories/auth_repository.dart';
 import '../../repositories/profile_repository.dart';
 import 'auth_state.dart';
@@ -68,13 +69,13 @@ class AuthCubit extends Cubit<AuthState> {
 
       emit(state.copyWith(status: AuthStatus.registerVerified));
 
-      // NOTE: unlike login() below, this success path does NOT start
-      // ChatNotificationListener — verifyRegistrationCode() doesn't return
-      // roles/an id the way getMe() does, and this screen may or may not
-      // navigate straight to HomeScreen depending on your flow. If it
-      // does skip a subsequent login, add the same
+      // NOTE: like login() below, this screen
+      // navigate straight to HomeScreen  it
+      // does skip a subsequent login, so we added the same  
       // `ChatNotificationListener.instance.start();` call at whatever
       // point after this that the user actually lands on HomeScreen.
+      ChatNotificationListener.instance.start(); // NEW
+      FcmService.instance.start(); // NEW
     } on ApiException catch (e) {
       emit(state.copyWith(status: AuthStatus.failure, errorMessage: e.message));
     }
@@ -121,6 +122,7 @@ class AuthCubit extends Cubit<AuthState> {
       // (listMyChats) and login() shouldn't be held up by it — screens
       // awaiting login() should still navigate away immediately.
       ChatNotificationListener.instance.start();
+      FcmService.instance.start();
       } on ApiException catch (e) {
         emit(state.copyWith(
           status: AuthStatus.failure,
@@ -142,6 +144,7 @@ class AuthCubit extends Cubit<AuthState> {
       // account (and so we're not left subscribed to a channel we no
       // longer have a valid token for).
       ChatNotificationListener.instance.stop();
+      FcmService.instance.stop();
       emit(const AuthState(status: AuthStatus.loggedOut));
     }
   }

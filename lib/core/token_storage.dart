@@ -27,6 +27,14 @@ class TokenStorage {
   static const _userEmailKey = 'user_email';
   static const _userNameKey = 'user_name';
   static const _userIdKey = 'user_id'; // NEW
+  static const _fcmTokenKey = 'fcm_token';
+
+  Future<void> saveFcmToken(String token) => // NEW
+    _storage.write(key: _fcmTokenKey, value: token);
+  
+  Future<String?> readFcmToken() => _storage.read(key: _fcmTokenKey); // NEW
+  
+  Future<void> clearFcmToken() => _storage.delete(key: _fcmTokenKey); // NEW
 
   Future<void> saveAuthToken(String token) =>
       _storage.write(key: _authTokenKey, value: token);

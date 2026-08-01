@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "503419073653",
+    "project_id": "my-app-9f963",
+    "storage_bucket": "my-app-9f963.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:503419073653:android:755996d880d3b468c2f43c",
+        "android_client_info": {
+          "package_name": "com.example.soteria"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDw8uEty4felEavEePP692EvJvwqsFQHgo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

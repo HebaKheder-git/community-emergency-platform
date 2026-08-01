@@ -13,16 +13,7 @@
 //   • reconnect / heartbeat / fallback-polling behaviour lives in one
 //     place instead of being re-implemented per feature
 //
-// ⚠️ ASSUMPTION FLAG (please confirm once you can hit the real server):
 //   The "أحداث WebSocket" doc says channel auth is POST /api/broadcasting/auth
-//   — i.e. ApiConfig.baseUrl + '/broadcasting/auth' — which is what
-//   WsConfig.broadcastAuthUrl below points at. This differs from the
-//   Postman collection, which called it against a separate `server_url`
-//   with NO `/api` prefix. If subscribing 404s, try dropping '/api'.
-//
-//   THIS IS THE #1 SUSPECT for "I don't receive the other person's live
-//   messages" — check the [WS] logs below for exactly what happens when
-//   subscribing.
 //
 // DEBUG LOGGING: every step now logs with a "[WS]" prefix so you can watch
 // the console while testing. These are plain debugPrint calls, not gated

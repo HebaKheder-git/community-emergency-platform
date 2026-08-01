@@ -8,8 +8,15 @@ import 'cubits/trust_verification/trust_verification_cubit.dart';
 import 'screens/sign_up_screen.dart';
 import 'screens/home_screen.dart';
 import 'theme/app_theme.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'core/fcm_service.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
   runApp(const EmergencyAuthApp());
 }
 
@@ -112,6 +119,7 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
     // after their next explicit login. Best-effort — see
     // chat_notification_listener.dart if this needs to be revisited.
     ChatNotificationListener.instance.start();
+    FcmService.instance.start();
 
     return true;
   }
