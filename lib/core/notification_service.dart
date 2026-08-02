@@ -88,6 +88,49 @@ class NotificationService {
     _initialized = true;
   }
 
+  /// Shows a transient notification for any non-chat push (service
+/// bookings, SOS responses, etc — the other 9 of the 10 backend
+/// notification types per Yosef's FCM doc). Reuses the chat channel for
+/// now since there's only one set up; split into a second channel later
+/// if these need different importance/sound.
+Future<void> showGenericNotification({
+  required String title,
+  required String body,
+}) async {
+  if (!_initialized) await initialize();
+  if (Platform.isAndroid) {
+    final androidImpl =
+        _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (await androidImpl?.areNotificationsEnabled() != true) return;
+  }
+
+  final details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      _channelId,
+      _channelName,
+      channelDescription: _channelDescription,
+      importance: Importance.high,
+      priority: Priority.high,
+      playSound: true,
+      sound: const RawResourceAndroidNotificationSound(_androidSoundResourceName),
+      styleInformation: BigTextStyleInformation(_truncate(body, 200)),
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+      sound: _darwinSoundFileName,
+    ),
+  );
+
+  final id = DateTime.now().millisecondsSinceEpoch.remainder(1 << 31);
+  try {
+    await _plugin.show(id: id, title: title, body: _truncate(body, 120), notificationDetails: details);
+  } catch (e) {
+    debugPrint('[Notif] Error showing generic notification: $e');
+  }
+}
+
   /// Shows one transient notification for a new chat message. Nothing is
   /// persisted by this app — purely an OS notification banner.
   Future<void> showChatMessageNotification({
@@ -95,9 +138,7 @@ class NotificationService {
     required String senderName,
     required String message,
   }) async {
-    debugPrint('[Notif] showChatMessageNotification called');
     if (!_initialized) {
-      debugPrint('[Notif] Not initialized – initializing now');
       await initialize();
     }
     // التحقق من صلاحية الإشعارات في أندرويد (اختياري لكنه مفيد)
@@ -113,7 +154,6 @@ class NotificationService {
     }
 
 
-    debugPrint('[Notif] Building notification details...');
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         _channelId,
@@ -137,7 +177,6 @@ class NotificationService {
     // the shade like any normal chat app, rather than each new message
     // overwriting the last one.
     final id = DateTime.now().millisecondsSinceEpoch.remainder(1 << 31);
-    debugPrint('[Notif] Showing notification id=$id');
 
     try{
       await _plugin.show(

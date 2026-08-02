@@ -134,6 +134,12 @@ class AuthCubit extends Cubit<AuthState> {
 
   Future<void> logout() async {
     emit(state.copyWith(status: AuthStatus.loading));
+
+    // CHANGED — stop (and unregister) FCM FIRST, while the auth token is
+    // still valid. DELETE /fcm-tokens requires auth per Yosef's doc; if this
+    // ran after _repository.logout() clears the token, it would 401 and the
+    // backend would keep pushing to a token this device no longer holds.
+    await FcmService.instance.stop();
     try {
       await _repository.logout();
     } on ApiException {
@@ -144,7 +150,6 @@ class AuthCubit extends Cubit<AuthState> {
       // account (and so we're not left subscribed to a channel we no
       // longer have a valid token for).
       ChatNotificationListener.instance.stop();
-      FcmService.instance.stop();
       emit(const AuthState(status: AuthStatus.loggedOut));
     }
   }

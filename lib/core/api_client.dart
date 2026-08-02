@@ -61,8 +61,8 @@ class ApiClient {
   Future<Map<String, dynamic>> patch(String path, {Map<String, dynamic>? body}) =>
       _send(() => _dio.patch(path, data: body));
 
-  Future<Map<String, dynamic>> delete(String path) =>
-      _send(() => _dio.delete(path));
+  Future<Map<String, dynamic>> delete(String path, {Map<String, dynamic>? body}) => // CHANGED
+    _send(() => _dio.delete(path, data: body));
 
   // NEW — multipart POST, used by "Create Profile (with Avatar)".
   // Overrides the default JSON content-type so Dio sets the correct
