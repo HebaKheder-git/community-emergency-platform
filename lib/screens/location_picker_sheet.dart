@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart'; // NEW — needed to seed the map with a known point
 import '../theme/app_theme.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/location_map_picker.dart';
@@ -8,11 +9,15 @@ class EmergencyLocation {
   final String country;
   final String city;
   final String state;
+  final double latitude;  // NEW — required by POST /emergency/sos
+  final double longitude; // NEW
 
   const EmergencyLocation({
     required this.country,
     required this.city,
     required this.state,
+    required this.latitude,  // NEW
+    required this.longitude, // NEW
   });
 
   String get formatted => '$country, $city, $state';
@@ -21,21 +26,19 @@ class EmergencyLocation {
     String? country,
     String? city,
     String? state,
+    double? latitude,  // NEW
+    double? longitude, // NEW
   }) {
     return EmergencyLocation(
       country: country ?? this.country,
       city: city ?? this.city,
       state: state ?? this.state,
+      latitude: latitude ?? this.latitude,   // NEW
+      longitude: longitude ?? this.longitude, // NEW
     );
   }
 }
 
-/// Draggable bottom sheet matching the "Select Location" Figma screen:
-/// search bar, real interactive map with a "You are here" marker + "Track my
-/// location" pill, current address line, and 3 editable address fields.
-///
-/// Call [showLocationPickerSheet] to present it; it returns the confirmed
-/// [EmergencyLocation], or null if dismissed without confirming.
 Future<EmergencyLocation?> showLocationPickerSheet(
   BuildContext context, {
   required EmergencyLocation initial,
@@ -63,8 +66,11 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
   late final TextEditingController _cityController;
   late final TextEditingController _stateController;
 
-  // Lets us call methods (searchAddress, track-my-location) on the map
-  // widget from outside, e.g. from the search bar's submit handler.
+  // NEW — tracks the coordinates behind whatever address text is showing,
+  // so Confirm can hand back a real lat/lng instead of just strings.
+  late double _latitude;
+  late double _longitude;
+
   final _mapKey = GlobalKey<LocationMapPickerState>();
 
   @override
@@ -74,6 +80,8 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
     _countryController = TextEditingController(text: widget.initial.country);
     _cityController = TextEditingController(text: widget.initial.city);
     _stateController = TextEditingController(text: widget.initial.state);
+    _latitude = widget.initial.latitude;   // NEW
+    _longitude = widget.initial.longitude; // NEW
   }
 
   @override
@@ -92,6 +100,8 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
         country: _countryController.text.trim(),
         city: _cityController.text.trim(),
         state: _stateController.text.trim(),
+        latitude: _latitude,   // NEW
+        longitude: _longitude, // NEW
       ),
     );
   }
@@ -123,7 +133,6 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
                 24,
               ),
               children: [
-                // Drag handle
                 Center(
                   child: Container(
                     width: 44,
@@ -135,8 +144,6 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
                     ),
                   ),
                 ),
-
-                // Header
                 Row(
                   children: [
                     GestureDetector(
@@ -156,8 +163,6 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
                   ],
                 ),
                 const SizedBox(height: 18),
-
-                // Search address
                 TextField(
                   controller: _searchController,
                   style: AppTextStyles.inputText,
@@ -193,22 +198,25 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
                 ),
                 const SizedBox(height: 16),
 
-                // Real interactive map — shows GPS position, tap to drop
-                // pin elsewhere, reverse-geocodes into the fields below.
+                // CHANGED — seed the map with the location we already know
+                // (GPS from the report screen, or a previous pick) instead
+                // of always re-triggering a fresh GPS fetch on every open.
+                // The "Track my location" pill still refreshes GPS on demand.
                 LocationMapPicker(
                   key: _mapKey,
                   height: 190,
+                  initialPosition: LatLng(_latitude, _longitude), // NEW
                   onLocationPicked: (loc) {
                     setState(() {
                       _countryController.text = loc.country;
                       _cityController.text = loc.city;
                       _stateController.text = loc.state;
+                      _latitude = loc.latitude;   // NEW
+                      _longitude = loc.longitude; // NEW
                     });
                   },
                 ),
                 const SizedBox(height: 16),
-
-                // Current resolved address line
                 Row(
                   children: [
                     const Icon(Icons.location_on_outlined,
@@ -230,7 +238,6 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
                   ],
                 ),
                 const SizedBox(height: 16),
-
                 _AddressField(controller: _countryController, hint: 'country'),
                 const SizedBox(height: AppSpacing.fieldGap),
                 _AddressField(controller: _cityController, hint: 'City'),
@@ -241,7 +248,6 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
                   keyboardType: TextInputType.number,
                 ),
                 const SizedBox(height: 28),
-
                 PrimaryButton(
                   label: 'Confirm Location',
                   onPressed: _confirm,
