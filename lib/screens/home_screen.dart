@@ -16,6 +16,10 @@ import '../cubits/emergency_group/emergency_group_cubit.dart';
 import '../cubits/emergency_group/emergency_group_state.dart';
 import '../widgets/home_not_joined_group_content.dart';
 import '../core/chat_notification_listener.dart';
+import '../cubits/notification/notification_cubit.dart';
+import '../cubits/notification/notification_state.dart';
+import '../core/token_storage.dart';
+import '../widgets/notification_bell_icon.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // HomeScreen — the persistent bottom-tab "shell" for the whole app.
@@ -44,7 +48,7 @@ import '../core/chat_notification_listener.dart';
 class HomeScreen extends StatefulWidget {
   final String userName;
 
-  const HomeScreen({super.key, this.userName = 'Heba Kheder'});
+  const HomeScreen({super.key, this.userName = ''});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -61,12 +65,16 @@ class _HomeScreenState extends State<HomeScreen>
   /// Cleared when the user opens the Chat tab.
   bool _chatHasUnread = true; // start as true to match Figma
 
+  String? _realUserName;
+
   final EmergencyGroupCubit _groupCubit = EmergencyGroupCubit();
+  final NotificationCubit _notificationCubit = NotificationCubit();
 
   // Pulse animation
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
 
+  String get _displayName => _realUserName ?? widget.userName;
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
   void initState() {
@@ -92,12 +100,23 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Starts false since we open on the Home tab (index 0), not Chat.
     ChatNotificationListener.setChatScreenActive(_selectedNavIndex == 1);
+    _notificationCubit.loadUnreadCount();
+    TokenStorage().readId().then((userId) {
+      if (userId != null) _notificationCubit.startRealtime(userId);
+    });
+
+    TokenStorage().readName().then((name) {
+      if (name != null && name.isNotEmpty && mounted) {
+        setState(() => _realUserName = name);
+      }
+    });
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
     _groupCubit.close();
+    _notificationCubit.close();
     super.dispose();
   }
 
@@ -155,10 +174,15 @@ class _HomeScreenState extends State<HomeScreen>
         final verified = authState.isTrusted;
         if (!verified) {
           return HomeUnverifiedContent(
-            userName: widget.userName,
+            userName: _displayName,
             onBellTap: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+              MaterialPageRoute(
+                builder: (_) => BlocProvider.value(
+                  value: _notificationCubit,
+                  child: const NotificationsScreen(),
+                ),
+              )
             ),
           );
         }
@@ -171,10 +195,15 @@ class _HomeScreenState extends State<HomeScreen>
             }
             if (checkStatus == HomeGroupCheckStatus.noGroup) {
               return HomeNotJoinedGroupContent(
-                userName: widget.userName,
+                userName: _displayName,
                 onBellTap: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => BlocProvider.value(
+                      value: _notificationCubit,
+                      child: const NotificationsScreen(),
+                    ),
+                  ),
                 ),
                 onSearchForGroupPressed: _onSearchForGroupPressed,
               );
@@ -208,35 +237,15 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                         const Spacer(),
-                        GestureDetector(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) => const NotificationsScreen()),
-                            );
-                          },
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              const Icon(
-                                Icons.notifications_none_rounded,
-                                size: 30,
-                                color: AppColors.textDark,
+                        NotificationBellIcon(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => BlocProvider.value(
+                                value: _notificationCubit,
+                                child: const NotificationsScreen(),
                               ),
-                              Positioned(
-                                top: 0,
-                                right: 0,
-                                child: Container(
-                                  width: 10,
-                                  height: 10,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.primaryRed,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ],
@@ -247,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen>
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                     child: Text(
-                      widget.userName,
+                      _displayName,
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
@@ -404,8 +413,11 @@ class _HomeScreenState extends State<HomeScreen>
   // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    return BlocProvider.value(
-      value: _groupCubit,
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider.value(value: _groupCubit),
+        BlocProvider.value(value: _notificationCubit),
+      ],
       child: PopScope<Object?>(
         // Only let the system back button fully exit/pop this screen while
         // on the Home tab. On any other tab, intercept it and go back to

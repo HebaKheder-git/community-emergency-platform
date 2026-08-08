@@ -1,19 +1,9 @@
-// lib/widgets/home_not_joined_group_content.dart
-
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'notification_bell_icon.dart';
 
-/// Body shown on [HomeScreen] when the current user IS verified/trusted but
-/// has NOT joined an emergency group yet.
-///
-/// Mirrors [HomeUnverifiedContent]'s layout (same header: avatar +
-/// notification bell + name) but swaps the verification notice for a
-/// "join a group to continue" prompt with a "Search for Emergency Group"
-/// button — since the SOS button (and chat) both require the user to
-/// belong to a home group first.
 class HomeNotJoinedGroupContent extends StatelessWidget {
   final String userName;
-  final bool hasUnreadNotifications;
   final VoidCallback onBellTap;
   final VoidCallback onSearchForGroupPressed;
 
@@ -22,7 +12,6 @@ class HomeNotJoinedGroupContent extends StatelessWidget {
     required this.userName,
     required this.onBellTap,
     required this.onSearchForGroupPressed,
-    this.hasUnreadNotifications = true,
   });
 
   @override
@@ -33,7 +22,6 @@ class HomeNotJoinedGroupContent extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Header (avatar + bell + name) — same as HomeUnverifiedContent ──
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.screenPadding,
@@ -60,32 +48,7 @@ class HomeNotJoinedGroupContent extends StatelessWidget {
                           size: 34,
                         ),
                       ),
-                      GestureDetector(
-                        onTap: onBellTap,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            const Icon(
-                              Icons.notifications_none_rounded,
-                              size: 30,
-                              color: AppColors.textDark,
-                            ),
-                            if (hasUnreadNotifications)
-                              Positioned(
-                                right: -1,
-                                top: -1,
-                                child: Container(
-                                  width: 11,
-                                  height: 11,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.primaryRed,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                      NotificationBellIcon(onTap: onBellTap),
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -99,10 +62,7 @@ class HomeNotJoinedGroupContent extends StatelessWidget {
                 ],
               ),
             ),
-
             const SizedBox(height: 24),
-
-            // ── "Join a group" notice + Search button ───────────────────────
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.screenPadding,

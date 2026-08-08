@@ -1,30 +1,74 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
-import '../models/emergency_alert.dart';
-import 'emergency_alert_detail_screen.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../theme/app_theme.dart';
+import '../models/app_notification.dart';
 import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
+import '../cubits/notification/notification_cubit.dart';
+import '../cubits/notification/notification_state.dart';
 import '../widgets/unverified_access_notice.dart';
 
-/// "Notifications" screen — opened by tapping the notification bell on
-/// [HomeScreen]. Shows a scrollable list of emergency alerts the user has
-/// been notified about, each either still "open" (tap View → detail screen)
-/// or already "Finished".
+/// "Notifications" screen — opened by tapping the bell on [HomeScreen].
+/// Expects a [NotificationCubit] to already be provided by an ancestor
+/// (HomeScreen wraps its push route in BlocProvider.value so this screen
+/// shares the same cubit/badge state, instead of refetching separately).
 class NotificationsScreen extends StatefulWidget {
-  /// Pass real data once the backend/Qubit is wired up. Leave null (or
-  /// omit) to fall back to [mockEmergencyAlerts] for now.
-  final List<EmergencyAlert>? alerts;
-
-  const NotificationsScreen({super.key, this.alerts});
+  const NotificationsScreen({super.key});
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  late final List<EmergencyAlert> _alerts =
-      widget.alerts ?? mockEmergencyAlerts;
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<NotificationCubit>().loadNotifications();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
+      context.read<NotificationCubit>().loadMore();
+    }
+  }
+
+  Future<void> _onTapNotification(AppNotification notification) async {
+    final cubit = context.read<NotificationCubit>();
+    final navigation = await cubit.markAsRead(notification);
+    if (!mounted) return;
+
+    if (navigation?.appScreen == 'EmergencyRescueDetail' &&
+        navigation?.emergencyId != null) {
+      // TODO — blocked on 3 things before this can push the real screen:
+      //  1. lib/models/emergency_alert.dart's actual fields.
+      //  2. The JSON shape of GET /emergency/rescue-requests/{id} — not
+      //     documented in the bell guides (only the path is confirmed).
+      //  3. lib/repositories/emergency_repository.dart — may already have
+      //     a fetch method for this worth reusing.
+      // Once available:
+      //   final alert = await emergencyRepository.getRescueRequest(
+      //       navigation!.emergencyId!);
+      //   Navigator.push(context, MaterialPageRoute(
+      //     builder: (_) => EmergencyAlertDetailScreen(alert: alert),
+      //   ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Opening rescue request…')),
+      );
+    }
+    // Other types have no confirmed destination screen yet per the backend
+    // docs — marking as read (done above) is all we do for them for now.
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +78,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         backgroundColor: AppColors.background,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.textDark, size: 26),
+          icon: const Icon(Icons.arrow_back,
+              color: AppColors.textDark, size: 26),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const Text(
@@ -49,106 +94,125 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ),
       body: BlocBuilder<AuthCubit, AuthState>(
         builder: (context, authState) {
-          final verified = authState.isTrusted;
-          if (!verified){
-            return UnverifiedAccessNotice();}
-          return _alerts.isEmpty
-          ? const _EmptyNotifications()
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              itemCount: _alerts.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 14),
-              itemBuilder: (context, index) {
-                final alert = _alerts[index];
-                return _NotificationCard(
-                  alert: alert,
-                  onView: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => EmergencyAlertDetailScreen(alert: alert),
-                      ),
+          if (!authState.isTrusted) return const UnverifiedAccessNotice();
+
+          return BlocBuilder<NotificationCubit, NotificationState>(
+            builder: (context, state) {
+              if (state.listStatus == NotificationListStatus.loading) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (state.listStatus == NotificationListStatus.failure &&
+                  state.notifications.isEmpty) {
+                return Center(
+                    child: Text(state.errorMessage ?? 'Something went wrong.'));
+              }
+              if (state.notifications.isEmpty) {
+                return const _EmptyNotifications();
+              }
+              return ListView.separated(
+                controller: _scrollController,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                itemCount: state.notifications.length +
+                    (state.listStatus == NotificationListStatus.loadingMore
+                        ? 1
+                        : 0),
+                separatorBuilder: (_, __) => const SizedBox(height: 14),
+                itemBuilder: (context, index) {
+                  if (index >= state.notifications.length) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Center(child: CircularProgressIndicator()),
                     );
-                  },
-                );
-              },
-            );
-          },
-        ),
+                  }
+                  final notification = state.notifications[index];
+                  return _NotificationCard(
+                    notification: notification,
+                    onTap: () => _onTapNotification(notification),
+                  );
+                },
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
 
 class _NotificationCard extends StatelessWidget {
-  final EmergencyAlert alert;
-  final VoidCallback onView;
+  final AppNotification notification;
+  final VoidCallback onTap;
 
-  const _NotificationCard({required this.alert, required this.onView});
+  const _NotificationCard({required this.notification, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final isFinished = alert.status == AlertStatus.finished;
+    final meta = _typeMeta(notification.type);
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: AppColors.background,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(
+            // Unread items get a subtle red-tinted background — swap this
+            // for whatever "unread" treatment matches the rest of the app.
+            color: notification.isRead
+                ? AppColors.background
+                : const Color(0xFFFCEFED),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            alert.formattedDate,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.hintGrey,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Alert type icon
               Container(
-                width: 56,
-                height: 56,
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryRed,
-                  shape: BoxShape.circle,
-                ),
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(color: meta.color, shape: BoxShape.circle),
                 alignment: Alignment.center,
-                child: const Icon(
-                  Icons.warning_amber_rounded,
-                  color: Colors.white,
-                  size: 28,
-                ),
+                child: Icon(meta.icon, color: Colors.white, size: 24),
               ),
               const SizedBox(width: 14),
-
-              // Text content
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      alert.title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            notification.title,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textDark,
+                            ),
+                          ),
+                        ),
+                        if (!notification.isRead)
+                          Container(
+                            width: 9,
+                            height: 9,
+                            margin: const EdgeInsets.only(left: 8, top: 4),
+                            decoration: const BoxDecoration(
+                              color: AppColors.primaryRed,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      alert.summary,
+                      notification.body,
                       style: const TextStyle(
                         fontSize: 14.5,
                         color: AppColors.textDark,
@@ -156,161 +220,54 @@ class _NotificationCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-
-                    // "Reported by X, Y/Z volunteered" with highlighted chips
-                    RichText(
-                      text: TextSpan(
-                        style: const TextStyle(
-                          fontSize: 14.5,
-                          color: AppColors.textDark,
-                          height: 1.6,
-                        ),
-                        children: [
-                          const TextSpan(text: 'Reported by '),
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: _HighlightChip(
-                              text: alert.reportedBy,
-                              background: const Color(0xFFF2A79A),
-                            ),
-                          ),
-                          const TextSpan(text: ', '),
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: _HighlightChip(
-                              text: '${alert.volunteerFraction} volunteered',
-                              background: const Color(0xFFE8D9A0),
-                            ),
-                          ),
-                        ],
-                      ),
+                    Text(
+                      _formatDate(notification.createdAt),
+                      style: const TextStyle(
+                          fontSize: 12.5, color: AppColors.hintGrey),
                     ),
-                    const SizedBox(height: 6),
-                    if (!isFinished)
-                      const Text(
-                        'Would you volunteer to help?',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          color: AppColors.textDark,
-                        ),
-                      ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-
-          // Action: View pill or Finished pill, right-aligned
-          Align(
-            alignment: Alignment.centerRight,
-            child: isFinished
-                ? const _FinishedPill()
-                : _ViewButton(onTap: onView),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HighlightChip extends StatelessWidget {
-  final String text;
-  final Color background;
-
-  const _HighlightChip({required this.text, required this.background});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textDark,
         ),
       ),
     );
   }
 }
 
-class _ViewButton extends StatelessWidget {
-  final VoidCallback onTap;
+class _TypeMeta {
+  final IconData icon;
+  final Color color;
+  const _TypeMeta(this.icon, this.color);
+}
 
-  const _ViewButton({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFCE9E7),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.primaryRed, width: 1.4),
-          ),
-          child: const Text(
-            'View',
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primaryRed,
-            ),
-          ),
-        ),
-      ),
-    );
+_TypeMeta _typeMeta(String type) {
+  switch (type) {
+    case NotificationType.sosEmergency:
+      return const _TypeMeta(Icons.warning_amber_rounded, AppColors.primaryRed);
+    case NotificationType.trustVerificationApproved:
+      return const _TypeMeta(Icons.verified_rounded, AppColors.success);
+    case NotificationType.trustVerificationRejected:
+      return const _TypeMeta(Icons.cancel_rounded, AppColors.primaryRed);
+    case NotificationType.serviceBookingReceived:
+    case NotificationType.serviceBookingApproved:
+    case NotificationType.serviceBookingCompleted:
+      return const _TypeMeta(Icons.event_available_rounded, Color(0xFFE08A2A));
+    case NotificationType.serviceBookingRejected:
+    case NotificationType.serviceRequestRejected:
+      return const _TypeMeta(Icons.event_busy_rounded, AppColors.primaryRed);
+    case NotificationType.serviceRequestApproved:
+      return const _TypeMeta(Icons.check_circle_rounded, AppColors.success);
+    default:
+      return const _TypeMeta(Icons.notifications_rounded, AppColors.hintGrey);
   }
 }
 
-class _FinishedPill extends StatelessWidget {
-  const _FinishedPill();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.textDark, width: 1.4),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 18,
-            height: 18,
-            decoration: const BoxDecoration(
-              color: AppColors.success,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.check, size: 13, color: Colors.white),
-          ),
-          const SizedBox(width: 8),
-          const Text(
-            'Finished',
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textDark,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+String _formatDate(DateTime? date) {
+  if (date == null) return '';
+  final two = (int n) => n.toString().padLeft(2, '0');
+  return '${date.year}-${two(date.month)}-${two(date.day)}  ${two(date.hour)}:${two(date.minute)}';
 }
 
 class _EmptyNotifications extends StatelessWidget {
@@ -324,11 +281,8 @@ class _EmptyNotifications extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.notifications_none_rounded,
-              size: 64,
-              color: AppColors.hintGrey,
-            ),
+            const Icon(Icons.notifications_none_rounded,
+                size: 64, color: AppColors.hintGrey),
             const SizedBox(height: 16),
             const Text(
               'No notifications yet',
