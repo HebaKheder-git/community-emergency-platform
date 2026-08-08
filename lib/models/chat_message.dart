@@ -241,6 +241,17 @@ class ChatMessagePage {
 /// flips this to `true` itself once it hears that a message was actually
 /// read — showing a permanent double-tick for every message was a stopgap
 /// from before that event existed.
+/// NOTE — UPDATED: previously stayed MessageType.text even when
+/// dto.attachmentUrl was set, because _ImageBubble had no network-image
+/// path. It does now (see community_chat_screen.dart), so this routes
+/// attachment messages to MessageType.image for real.
+///
+/// ⚠️ Still under the same ASSUMPTION FLAG as ChatMessageDto.fromJson: the
+/// `attachment` key names (url/path/attachment_url) are guessed, not
+/// confirmed against a live payload. If images from other members show
+/// the broken-image placeholder instead of the photo once you test against
+/// the real server, check the actual `attachment` JSON shape and adjust
+/// the parsing in ChatMessageDto.fromJson — nothing here needs to change.
 ChatMessage chatMessageFromDto(
   ChatMessageDto dto, {
   required int? myId,
@@ -257,20 +268,25 @@ ChatMessage chatMessageFromDto(
       ? '${dto.createdAt!.hour.toString().padLeft(2, '0')}:${dto.createdAt!.minute.toString().padLeft(2, '0')}'
       : '';
 
-  // NOTE: kept as text-only for now even when dto.attachmentUrl is set.
-  // _ImageBubble (community_chat_screen.dart) only renders LOCAL files via
-  // File(imageUrl).existsSync() — it has no Image.network path — so
-  // routing an attachment message through MessageType.image today would
-  // silently show a broken-image placeholder instead of the photo. Once
-  // the attachment shape is confirmed and _ImageBubble gets a network-image
-  // branch, switch this back to the attachmentUrl-based check.
+  final hasAttachment = dto.attachmentUrl != null && dto.attachmentUrl!.isNotEmpty;
+
   return ChatMessage(
     id: dto.id,
     sender: isMe ? MessageSender.me : MessageSender.other,
-    type: MessageType.text,
+    type: hasAttachment ? MessageType.image : MessageType.text,
     senderName: isMe ? '' : (dto.senderName ?? ''),
     text: dto.content,
+    imageUrl: hasAttachment ? dto.attachmentUrl : null,
+    fileName: hasAttachment ? _fileNameFromUrl(dto.attachmentUrl!) : null,
     time: time,
     isRead: false,
   );
+}
+
+// NEW — attachment URLs don't carry a display filename the way a locally
+// picked File does, so this pulls one off the last path segment (falls
+// back to a generic label if the URL is unparsable/empty).
+String _fileNameFromUrl(String url) {
+  final segments = Uri.tryParse(url)?.pathSegments ?? const [];
+  return segments.isNotEmpty && segments.last.isNotEmpty ? segments.last : 'Photo';
 }

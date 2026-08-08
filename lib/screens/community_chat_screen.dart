@@ -14,7 +14,7 @@ import '../cubits/auth/auth_state.dart';
 import '../widgets/unverified_access_notice.dart';
 import '../cubits/chat/chat_cubit.dart';
 import '../cubits/chat/chat_state.dart';
-
+import 'package:geolocator/geolocator.dart';
 // ════════════════════════════════════════════════════════════════════════════
 // CommunityChatScreen
 //
@@ -119,13 +119,50 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     final picker = ImagePicker();
     final List<XFile> picked = await picker.pickMultiImage(imageQuality: 80);
     if (picked.isEmpty || !mounted) return;
-    // TODO: the API collection does have a multipart image-attachment
-    // endpoint now, but the returned attachment JSON shape is unconfirmed
-    // (always null in the sample payload) — wire this up once that's
-    // confirmed, instead of showing this snackbar.
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Sending images isn't wired up yet.")),
-    );
+
+    for (final xfile in picked) {
+      final file = File(xfile.path);
+      final sizeBytes = await file.length();
+      if (sizeBytes > 2 * 1024 * 1024) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${xfile.name} is over 2MB and was skipped.')),
+        );
+        continue;
+      }
+      // Server accepts one attachment per message, so each picked photo
+      // goes out as its own message.
+      await _chatCubit.sendImage(file);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
+
+  Future<void> _sendCurrentLocation() async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) throw 'Location services are turned off on this device.';
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) throw 'Location permission denied.';
+      }
+      if (permission == LocationPermission.deniedForever) {
+        throw 'Location permission is permanently denied. Enable it from Settings.';
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      final mapsUrl = 'https://www.google.com/maps?q=${position.latitude},${position.longitude}';
+      _chatCubit.sendMessage('📍 My current location: $mapsUrl');
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e is String ? e : 'Could not get your location.')),
+      );
+    }
   }
 
   void _startRecording() {
@@ -494,6 +531,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
           onSend: _sendText,
           onMicStart: _startRecording,
           onMicEnd: _stopRecording,
+          onLocationTap: _sendCurrentLocation, // NEW
         ),
       ],
     );
@@ -663,9 +701,6 @@ class _ImageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasLocalPath =
-        message.imageUrl != null && message.imageUrl!.isNotEmpty && File(message.imageUrl!).existsSync();
-
     return Container(
       width: 230,
       padding: const EdgeInsets.all(10),
@@ -689,25 +724,11 @@ class _ImageBubble extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Thumbnail preview
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: hasLocalPath
-                ? Image.file(
-                    File(message.imageUrl!),
-                    width: 90,
-                    height: 70,
-                    fit: BoxFit.cover,
-                  )
-                : Container(
-                    width: 90,
-                    height: 70,
-                    color: const Color(0xFFE8E8E8),
-                    child: const Icon(Icons.image_outlined, color: Color(0xFFADADAD), size: 32),
-                  ),
+            child: _buildThumbnail(),
           ),
           const SizedBox(height: 8),
-          // File name
           Text(
             message.fileName ?? '',
             style: const TextStyle(
@@ -717,7 +738,6 @@ class _ImageBubble extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          // File size + time + tick
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -730,6 +750,57 @@ class _ImageBubble extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  // NEW — three cases: a local file we just picked (File.existsSync()), a
+  // remote URL from the server (Image.network), or nothing usable yet
+  // (grey placeholder — also what a broken/unreachable URL falls back to
+  // via errorBuilder, so a bad attachment link never crashes the bubble).
+  Widget _buildThumbnail() {
+    final url = message.imageUrl;
+    if (url == null || url.isEmpty) return _placeholder();
+
+    final isRemote = url.startsWith('http://') || url.startsWith('https://');
+
+    if (!isRemote) {
+      final file = File(url);
+      if (file.existsSync()) {
+        return Image.file(file, width: 90, height: 70, fit: BoxFit.cover);
+      }
+      return _placeholder();
+    }
+
+    return Image.network(
+      url,
+      width: 90,
+      height: 70,
+      fit: BoxFit.cover,
+      loadingBuilder: (context, child, progress) {
+        if (progress == null) return child;
+        return Container(
+          width: 90,
+          height: 70,
+          color: const Color(0xFFE8E8E8),
+          child: const Center(
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        );
+      },
+      errorBuilder: (context, error, stackTrace) => _placeholder(),
+    );
+  }
+
+  Widget _placeholder() {
+    return Container(
+      width: 90,
+      height: 70,
+      color: const Color(0xFFE8E8E8),
+      child: const Icon(Icons.image_outlined, color: Color(0xFFADADAD), size: 32),
     );
   }
 }
@@ -947,6 +1018,7 @@ class _ChatInputBar extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onMicStart;
   final VoidCallback onMicEnd;
+  final VoidCallback onLocationTap; // NEW
 
   const _ChatInputBar({
     required this.controller,
@@ -955,6 +1027,7 @@ class _ChatInputBar extends StatelessWidget {
     required this.onSend,
     required this.onMicStart,
     required this.onMicEnd,
+    required this.onLocationTap,
   });
 
   @override
@@ -1005,13 +1078,16 @@ class _ChatInputBar extends StatelessWidget {
                         onSubmitted: (_) => onSend(),
                       ),
                     ),
-                    // Moon / emoji icon inside the field
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: Icon(
-                        Icons.nightlight_round,
-                        color: AppColors.primaryRed.withOpacity(0.8),
-                        size: 22,
+                    // Share current location — replaces the old emoji/moon icon
+                    GestureDetector(
+                      onTap: onLocationTap,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 10),
+                        child: Icon(
+                          Icons.location_on_outlined,
+                          color: AppColors.primaryRed.withOpacity(0.8),
+                          size: 22,
+                        ),
                       ),
                     ),
                   ],

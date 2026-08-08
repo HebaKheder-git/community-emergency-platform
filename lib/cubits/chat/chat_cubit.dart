@@ -8,6 +8,7 @@ import '../../models/chat_group_info.dart';
 import '../../models/chat_message.dart';
 import '../../repositories/chat_repository.dart';
 import 'chat_state.dart';
+import 'dart:io';
 
 /// Drives CommunityChatScreen — home-group text chat only.
 class ChatCubit extends Cubit<ChatState> {
@@ -241,6 +242,92 @@ class ChatCubit extends Cubit<ChatState> {
         messages: rolledBack,
         errorMessage: 'Could not send message. Please try again.',
       ));
+    }
+  }
+
+  /// Same optimistic-then-reconcile pattern as [sendMessage], for a single
+  /// image (the server only accepts one `attachment` per message).
+  ///
+  /// NOTE: your repository's TODO says the server's attachment JSON shape
+  /// isn't confirmed yet — so instead of trusting chatMessageFromDto() for
+  /// the confirmed message the way sendMessage() does, we keep the local
+  /// imageUrl/fileName/fileSize and only take `id` back from the server.
+  /// Once the real response shape is confirmed, this can switch to full
+  /// chatMessageFromDto(dto, ...) like the text path does.
+  Future<void> sendImage(File file, {String? caption}) async {
+    if (state.isSending) return;
+
+    _sendTypingStop();
+
+    final optimisticId = 'local-${DateTime.now().microsecondsSinceEpoch}';
+    final trimmedCaption = caption?.trim();
+
+    final optimistic = ChatMessage(
+      id: optimisticId,
+      sender: MessageSender.me,
+      type: MessageType.image,
+      text: (trimmedCaption != null && trimmedCaption.isNotEmpty) ? trimmedCaption : null,
+      imageUrl: file.path, // local path — _ImageBubble already previews this
+      fileName: file.path.split('/').last,
+      fileSize: await _formatFileSize(file),
+      time: _nowLabel(),
+      isRead: false,
+    );
+    emit(state.copyWith(isSending: true, messages: [...state.messages, optimistic]));
+
+    try {
+      final dto = await _repository.sendHomeMessageWithImage(file, caption: trimmedCaption);
+      if (isClosed) return;
+
+      final confirmed = ChatMessage(
+        id: dto.id,
+        sender: MessageSender.me,
+        type: MessageType.image,
+        text: optimistic.text,
+        imageUrl: optimistic.imageUrl,
+        fileName: optimistic.fileName,
+        fileSize: optimistic.fileSize,
+        time: optimistic.time,
+        isRead: false,
+      );
+      final updated = state.messages.map((m) => m.id == optimisticId ? confirmed : m).toList();
+      emit(state.copyWith(isSending: false, messages: updated));
+
+      if (_groupId == null && dto.groupId != null) {
+        _groupId = dto.groupId;
+        emit(state.copyWith(groupId: _groupId));
+        _subscribeRealtime(_groupId!);
+        _startPresenceHeartbeat();
+      }
+    } on ApiException catch (e) {
+      if (isClosed) return;
+      final rolledBack = state.messages.where((m) => m.id != optimisticId).toList();
+      emit(state.copyWith(
+        isSending: false,
+        status: ChatStatus.failure,
+        messages: rolledBack,
+        errorMessage: e.message,
+      ));
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('sendImage unexpected error: $e\n$st');
+      final rolledBack = state.messages.where((m) => m.id != optimisticId).toList();
+      emit(state.copyWith(
+        isSending: false,
+        status: ChatStatus.failure,
+        messages: rolledBack,
+        errorMessage: 'Could not send image. Please try again.',
+      ));
+    }
+  }
+
+  Future<String> _formatFileSize(File file) async {
+    try {
+      final bytes = await file.length();
+      if (bytes >= 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+      return '${(bytes / 1024).ceil()} KB';
+    } catch (_) {
+      return '';
     }
   }
 

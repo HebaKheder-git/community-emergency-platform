@@ -5,6 +5,8 @@
 import '../core/api_client.dart';
 import '../models/chat_group_info.dart';
 import '../models/chat_message.dart';
+import 'dart:io';
+import 'package:dio/dio.dart';
 
 class ChatRepository {
   ChatRepository({ApiClient? apiClient}) : _api = apiClient ?? ApiClient();
@@ -37,6 +39,26 @@ class ChatRepository {
     return ChatMessageDto.fromJson(root);
   }
 
+  /// POST /emergency/chat — multipart, context: "home".
+  /// "Send Chat Message with Image — Home" variant: `context` + optional
+  /// `content` (caption) + `attachment` (jpeg/png/jpg/webp, max 2MB per
+  /// the Postman collection).
+  Future<ChatMessageDto> sendHomeMessageWithImage(File file, {String? caption}) async {
+    final formData = FormData.fromMap({
+      'context': _homeContext,
+      if (caption != null && caption.trim().isNotEmpty) 'content': caption.trim(),
+      'attachment': await MultipartFile.fromFile(
+        file.path,
+        filename: file.path.split('/').last,
+      ),
+    });
+    final res = await _api.postMultipart('/emergency/chat', formData);
+    final root =
+        (res['data'] is Map<String, dynamic>) ? res['data'] as Map<String, dynamic> : res;
+    return ChatMessageDto.fromJson(root);
+  }
+
+  
   // ── NEW — group name/id + member roster ─────────────────────────────────
   // Neither of these was being called before, which is why the chat header
   // showed hardcoded placeholder text ("Community Group" / "You, Zein and
