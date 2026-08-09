@@ -53,37 +53,22 @@ class ServiceProviderCard extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    if (provider.providerName != null && provider.providerName!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'by ${provider.providerName}',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Text(
-                          provider.category.label,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Text(
-                          '|',
-                          style: TextStyle(color: Colors.white54, fontSize: 14),
-                        ),
-                        const SizedBox(width: 6),
-                        const _BadgeIcon(
-                          icon: Icons.attach_money_rounded,
-                          background: Colors.white,
-                          iconColor: AppColors.maroonCard,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          provider.priceLabel,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      provider.category.name,
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
                     ),
                     const SizedBox(height: 6),
                     Row(
@@ -94,7 +79,7 @@ class ServiceProviderCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            '${provider.location.label}  |  ${provider.availabilityLabel}',
+                            '${provider.city ?? '—'}  |  ${provider.availabilityLabel}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

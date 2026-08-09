@@ -1,510 +1,518 @@
-// lib/screens/service_providers_screen.dart
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../widgets/service_provider_card.dart';
+import '../widgets/filter_dropdown.dart';
+import '../widgets/unverified_access_notice.dart';
 import '../models/service_provider.dart';
-import '../models/marketplace.dart' show MarketLocation, MarketLocationX;
-import 'package:flutter_bloc/flutter_bloc.dart';
+import '../models/service.dart';
 import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
-import '../widgets/unverified_access_notice.dart';
+import '../cubits/services/services_cubit.dart';
+import '../cubits/services/services_state.dart';
 
-// ════════════════════════════════════════════════════════════════════════════
-// ServiceProvidersScreen
-//
-// Shown when "Service providers" is tapped in the bottom navigation bar.
-// Features:
-//  • Joined two-pill filter bar ("Select service category" | "Select
-//    location") opening bottom-sheet pickers, plus a standalone funnel
-//    icon button that opens both filters at once in a single sheet
-//  • Both filters are combined with AND logic — a provider must match the
-//    selected category AND the selected location to show up ("All"
-//    matches everything for that filter)
-//  • Live "Showing Total X service provider" counter that updates as
-//    filters change
-//  • Scrollable list of provider cards. Each card shows the provider's
-//    photo if it has one, otherwise a category icon placeholder
-// ════════════════════════════════════════════════════════════════════════════
+
+/// ⚠️ CONFIRM WITH BACKEND — this is NOT "ServicesMgr" (that's the
+/// dashboard/staff role for reviewing submissions, per the Postman
+/// collection: "Dashboard (admin|ServicesMgr)"). This should be whatever
+/// role Yosef's backend actually assigns to a user once their own service
+/// submission is approved. Ask Yosef, then fix this one line.
+const String provider = 'provider'; // <-- confirmed with backend
+
+const String _kServiceCreationUrl = 'https://emergency-website1221.netlify.app/';
 
 class ServiceProvidersScreen extends StatefulWidget {
-  // CHANGED — no more selectedNavIndex/onNavTap params. This screen used
-  // to render its own Scaffold + bottom nav bar (as if it were a
-  // standalone pushed route) and needed those to keep that nav bar in
-  // sync. Now it's just body content living inside HomeScreen's
-  // IndexedStack — HomeScreen owns the Scaffold, the nav bar, and all tab
-  // switching. See home_screen.dart for the new structure.
   const ServiceProvidersScreen({super.key});
 
   @override
-  State<ServiceProvidersScreen> createState() =>
-      _ServiceProvidersScreenState();
+  State<ServiceProvidersScreen> createState() => _ServiceProvidersScreenState();
 }
 
-class _ServiceProvidersScreenState extends State<ServiceProvidersScreen> {
-  ServiceCategory _selectedCategory = ServiceCategory.all;
-  MarketLocation _selectedLocation = MarketLocation.all;
+class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
+    with WidgetsBindingObserver {
+  late final ServicesCubit _cubit;
+  // late final LocationCubit _locationCubit;
 
-  List<ServiceProvider> get _filtered {
-    return mockServiceProviders.where((p) {
-      final matchesCategory = _selectedCategory == ServiceCategory.all ||
-          p.category == _selectedCategory;
-      final matchesLocation = _selectedLocation == MarketLocation.all ||
-          p.location == _selectedLocation;
-      return matchesCategory && matchesLocation;
-    }).toList();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _cubit = ServicesCubit()
+      ..loadFilters()
+      ..selectHomeGroup(); // default source shown on first open
+    // _locationCubit = LocationCubit()..loadLocation();
   }
 
-  // ── Single-filter bottom sheets ─────────────────────────────────────────
-  Future<void> _pickCategory() async {
-    final result = await showModalBottomSheet<ServiceCategory>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => _SingleOptionSheet<ServiceCategory>(
-        title: 'Select service category',
-        options: ServiceCategory.values,
-        selected: _selectedCategory,
-        labelBuilder: (c) => c.label,
-      ),
-    );
-    if (result != null) setState(() => _selectedCategory = result);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cubit.close();
+    // _locationCubit.close();
+    super.dispose();
   }
 
-  Future<void> _pickLocation() async {
-    final result = await showModalBottomSheet<MarketLocation>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => _SingleOptionSheet<MarketLocation>(
-        title: 'Select location',
-        options: MarketLocation.values,
-        selected: _selectedLocation,
-        labelBuilder: (l) => l.label,
-      ),
-    );
-    if (result != null) setState(() => _selectedLocation = result);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // Requesting location permission (see ServicesCubit._fetchUsingDeviceLocation)
+    // pops a native OS dialog, which itself triggers a paused->resumed
+    // transition here mid-fetch. Skip in that case instead of firing a
+    // redundant, overlapping refresh.
+    if (_cubit.state.isLoadingList) {
+      debugPrint('[ServiceProvidersScreen] App resumed mid-fetch — skipping refresh');
+      return;
+    }
+    debugPrint('[ServiceProvidersScreen] App resumed — refreshing role + filters');
+    context.read<AuthCubit>().fetchMe();
+    _cubit.loadFilters();
   }
 
-  // ── Combined filter sheet (funnel icon) ─────────────────────────────────
-  Future<void> _openCombinedFilterSheet() async {
-    ServiceCategory tempCategory = _selectedCategory;
-    MarketLocation tempLocation = _selectedLocation;
+  Future<void> _openServiceCreationSite() async {
+    final uri = Uri.parse(_kServiceCreationUrl);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the website. Please check your connection.'),
+        ),
+      );
+    }
+  }
 
-    final applied = await showModalBottomSheet<bool>(
+  void _openMyServices() {
+    _cubit.loadMyServices();
+    showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return DraggableScrollableSheet(
-              initialChildSize: 0.7,
-              minChildSize: 0.4,
-              maxChildSize: 0.9,
-              expand: false,
-              builder: (ctx, scrollController) {
-                return SafeArea(
-                  child: Column(
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Filter',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primaryRed,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: ListView(
-                          controller: scrollController,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          children: [
-                            _SheetSectionLabel('Service category'),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: ServiceCategory.values.map((c) {
-                                final selected = c == tempCategory;
-                                return ChoiceChip(
-                                  label: Text(c.label),
-                                  selected: selected,
-                                  selectedColor: AppColors.primaryRed,
-                                  labelStyle: TextStyle(
-                                    color: selected
-                                        ? Colors.white
-                                        : AppColors.textDark,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  backgroundColor: const Color(0xFFF2F2F2),
-                                  onSelected: (_) =>
-                                      setSheetState(() => tempCategory = c),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 20),
-                            _SheetSectionLabel('Location'),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: MarketLocation.values.map((l) {
-                                final selected = l == tempLocation;
-                                return ChoiceChip(
-                                  label: Text(l.label),
-                                  selected: selected,
-                                  selectedColor: AppColors.primaryRed,
-                                  labelStyle: TextStyle(
-                                    color: selected
-                                        ? Colors.white
-                                        : AppColors.textDark,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  backgroundColor: const Color(0xFFF2F2F2),
-                                  onSelected: (_) =>
-                                      setSheetState(() => tempLocation = l),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 24),
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 50,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primaryRed,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(25),
-                              ),
-                            ),
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text(
-                              'Apply',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+      builder: (sheetContext) {
+        return BlocProvider.value(
+          value: _cubit,
+          child: DraggableScrollableSheet(
+            initialChildSize: 0.75,
+            minChildSize: 0.4,
+            maxChildSize: 0.95,
+            expand: false,
+            builder: (ctx, scrollController) {
+              return SafeArea(
+                child: Column(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'My Services',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primaryRed,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                );
-              },
-            );
-          },
+                    ),
+                    Expanded(
+                      child: BlocBuilder<ServicesCubit, ServicesState>(
+                        builder: (context, state) {
+                          if (state.isLoadingMyServices) {
+                            return const Center(
+                              child: CircularProgressIndicator(
+                                color: AppColors.primaryRed,
+                              ),
+                            );
+                          }
+                          if (state.myServicesError != null) {
+                            return Center(
+                              child: Text(
+                                state.myServicesError!,
+                                style: const TextStyle(color: AppColors.textGrey),
+                              ),
+                            );
+                          }
+                          if (state.myServices.isEmpty) {
+                            return const Center(
+                              child: Text(
+                                "You haven't added any services yet.",
+                                style: TextStyle(color: AppColors.textGrey),
+                              ),
+                            );
+                          }
+                          final providers =
+                              state.myServices.map(ServiceProvider.fromServiceModel).toList();
+                          return ListView.separated(
+                            controller: scrollController,
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                            itemCount: providers.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 16),
+                            itemBuilder: (context, index) =>
+                                ServiceProviderCard(provider: providers[index]),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         );
       },
     );
-
-    if (applied == true) {
-      setState(() {
-        _selectedCategory = tempCategory;
-        _selectedLocation = tempLocation;
-      });
-    }
   }
+
+  void _useNearby() {
+  debugPrint('[ServiceProvidersScreen] Nearby tapped');
+  _cubit.selectNearby();
+}
 
   @override
   Widget build(BuildContext context) {
-    final providers = _filtered;
+    return BlocProvider.value(
+      value: _cubit,
+      child: Container(
+        color: const Color(0xFFF0F0F0),
+        child: BlocBuilder<AuthCubit, AuthState>(
+          builder: (context, authState) {
+            final verified = authState.isTrusted;
+            if (!verified) return const UnverifiedAccessNotice();
 
-    // CHANGED — no more Scaffold/bottomNavigationBar here; HomeScreen owns
-    // those now (see home_screen.dart). This just returns the filter bar +
-    // list (or the unverified notice) as a plain Container, filling
-    // whatever space HomeScreen's IndexedStack gives it.
-    return Container(
-      color: const Color(0xFFF0F0F0),
-      child: BlocBuilder<AuthCubit, AuthState>(
-        builder: (context, authState) {
-          final verified = authState.isTrusted;
-          if (!verified) {
-            return const UnverifiedAccessNotice();
-          }
-          return SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            // ⚠️ NEEDS YOUR CONFIRMATION — I don't have auth_state.dart, so
+            // I don't know if `hasRole` exists on AuthState the way it
+            // does on MeResult. If this line doesn't compile, replace it
+            // with whatever field actually holds the roles, e.g.
+            //   authState.me?.hasRole(provider) ?? false
+            //   authState.roles.contains(provider)
+            final isProvider = authState.roles.contains(provider);
+
+            return Stack(
               children: [
-                // ── Filter row ───────────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-                  child: Row(
+                SafeArea(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
-                        'Filter:',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primaryRed,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                        child: Row(
+                          children: [
+                            const Text(
+                              'Filter:',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primaryRed,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Container(
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(23),
+                                  border: Border.all(color: AppColors.borderGrey),
+                                ),
+                                child: BlocBuilder<ServicesCubit, ServicesState>(
+                                  builder: (context, state) => _FilterRow(
+                                    state: state,
+                                    onCategoryChanged: _cubit.selectCategory,
+                                    onLocationChanged: _applyLocationOption,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      if (isProvider)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                          child: SizedBox(
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              onPressed: _openMyServices,
+                              icon: const Icon(Icons.badge_outlined, size: 18),
+                              label: const Text('My Services'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primaryRed,
+                                side: const BorderSide(color: AppColors.primaryRed),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(23),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       Expanded(
-                        child: Container(
-                          height: 46,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(23),
-                            border: Border.all(color: AppColors.borderGrey),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _FilterPill(
-                                  label: _selectedCategory == ServiceCategory.all
-                                      ? 'Select service category'
-                                      : _selectedCategory.label,
-                                  onTap: _pickCategory,
+                        child: BlocBuilder<ServicesCubit, ServicesState>(
+                          builder: (context, state) {
+                            final providers = state.filteredServices
+                                .map(ServiceProvider.fromServiceModel)
+                                .toList();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (state.locationMode == ServiceLocationMode.nearby )
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                                          child: _LocationContextBanner(
+                                            icon: Icons.my_location,
+                                            text: state.nearbyLabel ??
+                                                (state.nearbyLatitude != null && state.nearbyLongitude != null
+                                                    ? '${state.nearbyLatitude!.toStringAsFixed(4)}, ${state.nearbyLongitude!.toStringAsFixed(4)}'
+                                                    : 'Detecting your location…'),
+                                          ),
+                                        ),
+                                      if (state.locationMode == ServiceLocationMode.homeGroup)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                                          child: _LocationContextBanner(
+                                            icon: Icons.groups_outlined,
+                                            text: state.homeGroupLabel != null
+                                                ? 'Home group: ${state.homeGroupLabel}'
+                                                : 'Showing services in your home group',
+                                          ),
+                                        ),
+                                      RichText(
+                                        text: TextSpan(
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            color: AppColors.textGrey,
+                                            // ...
+                                          ),
+                                          // ...
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              Container(
-                                width: 1,
-                                height: 22,
-                                color: AppColors.borderGrey,
-                              ),
-                              Expanded(
-                                child: _FilterPill(
-                                  label: _selectedLocation == MarketLocation.all
-                                      ? 'Select location'
-                                      : _selectedLocation.label,
-                                  onTap: _pickLocation,
+                                Expanded(
+                                  child: state.isLoadingList
+                                      ? const Center(
+                                          child: CircularProgressIndicator(
+                                            color: AppColors.primaryRed,
+                                          ),
+                                        )
+                                      : state.listError != null
+                                          ? Center(
+                                              child: Text(
+                                                state.listError!,
+                                                style: const TextStyle(
+                                                  color: AppColors.textGrey,
+                                                ),
+                                              ),
+                                            )
+                                          : providers.isEmpty
+                                              ? const Center(
+                                                  child: Text(
+                                                    'No service providers match these filters.',
+                                                    style: TextStyle(
+                                                        color: AppColors.textGrey),
+                                                  ),
+                                                )
+                                              : ListView.separated(
+                                                  padding: const EdgeInsets.fromLTRB(
+                                                      20, 16, 20, 100),
+                                                  itemCount: providers.length,
+                                                  separatorBuilder: (_, __) =>
+                                                      const SizedBox(height: 16),
+                                                  itemBuilder: (context, index) =>
+                                                      ServiceProviderCard(
+                                                          provider: providers[index]),
+                                                ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      GestureDetector(
-                        onTap: _openCombinedFilterSheet,
-                        behavior: HitTestBehavior.opaque,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Icon(
-                            Icons.filter_alt_outlined,
-                            color: AppColors.primaryRed,
-                            size: 28,
-                          ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ],
                   ),
                 ),
-
-                // ── Result count ─────────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: RichText(
-                    text: TextSpan(
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textGrey,
-                      ),
-                      children: [
-                        const TextSpan(text: 'Showing Total '),
-                        TextSpan(
-                          text: '${providers.length}',
-                          style: const TextStyle(
-                            color: AppColors.primaryRed,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const TextSpan(text: ' service provider'),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // ── List ──────────────────────────────────────────────────────
-                Expanded(
-                  child: providers.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'No service providers match these filters.',
-                            style: TextStyle(color: AppColors.textGrey),
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                          itemCount: providers.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 16),
-                          itemBuilder: (context, index) {
-                            return ServiceProviderCard(provider: providers[index]);
-                          },
-                        ),
+                // Persistent CTA — stays fixed bottom-right regardless of
+                // scroll, and stays visible even for existing providers
+                // (per your requirement: it's for adding ANOTHER service).
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: _AddServiceCta(onTap: _openServiceCreationSite),
                 ),
               ],
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
+
+  void _applyLocationOption(_LocationOption option) {
+    switch (option.mode) {
+      case ServiceLocationMode.homeGroup:
+        _cubit.selectHomeGroup();
+        break;
+      case ServiceLocationMode.nearby:
+        _useNearby();
+        break;
+      case ServiceLocationMode.city:
+        _cubit.selectCity(option.city!);
+        break;
+    }
+  }
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-// Small private helpers
-// ════════════════════════════════════════════════════════════════════════════
+// ── Filter row (category + location-source pills) ──────────────────────────
 
-class _FilterPill extends StatelessWidget {
+class _LocationOption {
+  final ServiceLocationMode mode;
+  final String? city;
   final String label;
-  final VoidCallback onTap;
-
-  const _FilterPill({required this.label, required this.onTap});
+  const _LocationOption({required this.mode, this.city, required this.label});
 
   @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(23),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: AppColors.textGrey,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Container(
-              width: 18,
-              height: 18,
-              decoration: const BoxDecoration(
-                color: AppColors.primaryRed,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 14,
-                color: Colors.white,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SheetSectionLabel extends StatelessWidget {
-  final String text;
-  const _SheetSectionLabel(this.text);
-
+  bool operator ==(Object other) =>
+      other is _LocationOption && other.mode == mode && other.city == city;
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textDark,
-        ),
-      ),
-    );
-  }
+  int get hashCode => Object.hash(mode, city);
 }
 
-/// Single-choice bottom sheet used by both [_pickCategory] and
-/// [_pickLocation]. "All" is always present since it's the first/default
-/// value of each enum.
-class _SingleOptionSheet<T> extends StatelessWidget {
-  final String title;
-  final List<T> options;
-  final T selected;
-  final String Function(T) labelBuilder;
+class _FilterRow extends StatelessWidget {
+  final ServicesState state;
+  final ValueChanged<int?> onCategoryChanged;
+  final ValueChanged<_LocationOption> onLocationChanged;
 
-  const _SingleOptionSheet({
-    required this.title,
-    required this.options,
-    required this.selected,
-    required this.labelBuilder,
+  const _FilterRow({
+    required this.state,
+    required this.onCategoryChanged,
+    required this.onLocationChanged,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryRed,
-                    ),
+    final categoryOptions = <ServiceCategoryModel?>[null, ...state.categories];
+    final selectedCategory = state.selectedCategoryId == null
+        ? null
+        : state.categories
+            .where((c) => c.id == state.selectedCategoryId)
+            .cast<ServiceCategoryModel?>()
+            .firstWhere((c) => true, orElse: () => null);
+
+    final locationOptions = <_LocationOption>[
+      const _LocationOption(mode: ServiceLocationMode.homeGroup, label: 'Home group'),
+      const _LocationOption(mode: ServiceLocationMode.nearby, label: 'Nearby me'),
+      ...state.cities.map((c) => _LocationOption(
+            mode: ServiceLocationMode.city,
+            city: c,
+            label: c,
+          )),
+    ];
+    final selectedLocation = locationOptions.firstWhere(
+      (o) =>
+          o.mode == state.locationMode &&
+          (o.mode != ServiceLocationMode.city || o.city == state.selectedCity),
+      orElse: () => locationOptions.first,
+    );
+
+    return Row(
+      children: [
+        FilterDropdown<ServiceCategoryModel?>(
+          placeholder: 'Select service category',
+          value: selectedCategory,
+          options: categoryOptions,
+          labelBuilder: (c) => c?.name ?? 'All',
+          onChanged: (c) => onCategoryChanged(c?.id),
+          isFirst: true,
+        ),
+        Container(width: 1, height: 22, color: AppColors.borderGrey),
+        FilterDropdown<_LocationOption>(
+          placeholder: 'Select location',
+          value: selectedLocation,
+          options: locationOptions,
+          labelBuilder: (o) => o.label,
+          onChanged: onLocationChanged,
+        ),
+      ],
+    );
+  }
+}
+
+// ── Persistent CTA ───────────────────────────────────────────────────────
+
+class _AddServiceCta extends StatelessWidget {
+  final VoidCallback onTap;
+  const _AddServiceCta({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(28),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          constraints: const BoxConstraints(maxWidth: 210),
+          decoration: BoxDecoration(
+            color: AppColors.disabledRed,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: const [
+              BoxShadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 4)),
+            ],
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_business_outlined, color: Colors.white, size: 20),
+              SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  "Do you have a useful service you'd like to add?",
+                  style: TextStyle(
+                    color: Colors.black,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.5,
-            ),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: options.length,
-              itemBuilder: (context, index) {
-                final option = options[index];
-                final isSelected = option == selected;
-                return RadioListTile<T>(
-                  value: option,
-                  groupValue: selected,
-                  activeColor: AppColors.primaryRed,
-                  title: Text(
-                    labelBuilder(option),
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight:
-                          isSelected ? FontWeight.w700 : FontWeight.w400,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  onChanged: (value) => Navigator.pop(context, value),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
+        ),
       ),
+    );
+  }
+}
+class _LocationContextBanner extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _LocationContextBanner({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppColors.primaryRed),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textGrey,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

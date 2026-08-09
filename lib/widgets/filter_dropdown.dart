@@ -59,7 +59,8 @@ class FilterDropdown<T> extends StatelessWidget {
                   ),
                 ),
               ),
-              ConstrainedBox(
+              // NEW:
+            Flexible(child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: MediaQuery.of(context).size.height * 0.5,
                 ),
@@ -96,7 +97,7 @@ class FilterDropdown<T> extends StatelessWidget {
                     );
                   },
                 ),
-              ),
+              ),),
               const SizedBox(height: 12),
             ],
           ),
