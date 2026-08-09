@@ -213,4 +213,93 @@ class ServicesCubit extends Cubit<ServicesState> {
       ));
     }
   }
+
+  // NEW ────────────────────────────────────────────────────────────────
+  // Submit / Update service — backs AddEditServiceScreen. Both rethrow
+  // ApiException/a generic Exception on failure (after recording the
+  // error in state, mainly so any BlocBuilder watching isSubmittingService
+  // updates too) so the screen's own try/catch can show a SnackBar without
+  // duplicating error-message logic here.
+
+  Future<ServiceModel> submitService({
+    required int categoryId,
+    required String name,
+    required double latitude,
+    required double longitude,
+    required String city,
+    required String contactPhone,
+    required List<AvailabilitySlot> availability,
+  }) async {
+    debugPrint('[ServicesCubit] submitService: category=$categoryId name=$name');
+    emit(state.copyWith(isSubmittingService: true, clearSubmitServiceError: true));
+    try {
+      final service = await _repository.submitService(
+        categoryId: categoryId,
+        name: name,
+        latitude: latitude,
+        longitude: longitude,
+        city: city,
+        contactPhone: contactPhone,
+        availability: availability,
+      );
+      debugPrint('[ServicesCubit] submitService: success id=${service.id} status=${service.status}');
+      emit(state.copyWith(
+        isSubmittingService: false,
+        myServices: [service, ...state.myServices],
+      ));
+      return service;
+    } on ApiException catch (e) {
+      debugPrint('[ServicesCubit] submitService: API error: ${e.message}');
+      emit(state.copyWith(isSubmittingService: false, submitServiceError: e.message));
+      rethrow;
+    } catch (e) {
+      debugPrint('[ServicesCubit] submitService: unexpected error: $e');
+      const msg = 'Could not submit your service. Please try again.';
+      emit(state.copyWith(isSubmittingService: false, submitServiceError: msg));
+      throw const ApiException(msg);
+    }
+  }
+
+  Future<ServiceModel> updateService({
+    required int serviceId,
+    int? categoryId,
+    String? name,
+    double? latitude,
+    double? longitude,
+    String? city,
+    String? contactPhone,
+    List<AvailabilitySlot>? availability,
+  }) async {
+    debugPrint('[ServicesCubit] updateService: id=$serviceId');
+    emit(state.copyWith(isSubmittingService: true, clearSubmitServiceError: true));
+    try {
+      final service = await _repository.updateService(
+        serviceId: serviceId,
+        categoryId: categoryId,
+        name: name,
+        latitude: latitude,
+        longitude: longitude,
+        city: city,
+        contactPhone: contactPhone,
+        availability: availability,
+      );
+      debugPrint('[ServicesCubit] updateService: success id=${service.id} status=${service.status}');
+      emit(state.copyWith(
+        isSubmittingService: false,
+        myServices:
+            state.myServices.map((s) => s.id == service.id ? service : s).toList(),
+      ));
+      return service;
+    } on ApiException catch (e) {
+      debugPrint('[ServicesCubit] updateService: API error: ${e.message}');
+      emit(state.copyWith(isSubmittingService: false, submitServiceError: e.message));
+      rethrow;
+    } catch (e) {
+      debugPrint('[ServicesCubit] updateService: unexpected error: $e');
+      const msg = 'Could not update your service. Please try again.';
+      emit(state.copyWith(isSubmittingService: false, submitServiceError: msg));
+      throw const ApiException(msg);
+    }
+  }
+  // ────────────────────────────────────────────────────────────────────
 }

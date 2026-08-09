@@ -35,6 +35,12 @@ class ServicesState extends Equatable {
   final String? myServicesError;
   final List<ServiceModel> myServices;
 
+  // NEW — backs the "Add / Edit Service" screen (POST /services and
+  // PATCH /services/{id}). Shared between submit and update since the two
+  // never run concurrently (one form on screen at a time).
+  final bool isSubmittingService;
+  final String? submitServiceError;
+
   const ServicesState({
     this.isLoadingList = false,
     this.listError,
@@ -53,6 +59,8 @@ class ServicesState extends Equatable {
     this.isLoadingMyServices = false,
     this.myServicesError,
     this.myServices = const [],
+    this.isSubmittingService = false, // NEW
+    this.submitServiceError, // NEW
   });
 
   List<ServiceModel> get filteredServices {
@@ -86,6 +94,9 @@ class ServicesState extends Equatable {
     String? myServicesError,
     bool clearMyServicesError = false,
     List<ServiceModel>? myServices,
+    bool? isSubmittingService, // NEW
+    String? submitServiceError, // NEW
+    bool clearSubmitServiceError = false, // NEW
   }) {
     return ServicesState(
       isLoadingList: isLoadingList ?? this.isLoadingList,
@@ -111,6 +122,10 @@ class ServicesState extends Equatable {
       myServicesError:
           clearMyServicesError ? null : (myServicesError ?? this.myServicesError),
       myServices: myServices ?? this.myServices,
+      isSubmittingService: isSubmittingService ?? this.isSubmittingService, // NEW
+      submitServiceError: clearSubmitServiceError // NEW
+          ? null
+          : (submitServiceError ?? this.submitServiceError),
     );
   }
 
@@ -133,5 +148,7 @@ class ServicesState extends Equatable {
         isLoadingMyServices,
         myServicesError,
         myServices,
+        isSubmittingService, // NEW
+        submitServiceError, // NEW
       ];
 }

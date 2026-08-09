@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../widgets/service_provider_card.dart';
 import '../widgets/filter_dropdown.dart';
@@ -11,7 +10,7 @@ import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
 import '../cubits/services/services_cubit.dart';
 import '../cubits/services/services_state.dart';
-
+import 'add_edit_service_screen.dart'; // NEW — replaces the website redirect
 
 /// ⚠️ CONFIRM WITH BACKEND — this is NOT "ServicesMgr" (that's the
 /// dashboard/staff role for reviewing submissions, per the Postman
@@ -20,7 +19,9 @@ import '../cubits/services/services_state.dart';
 /// submission is approved. Ask Yosef, then fix this one line.
 const String provider = 'provider'; // <-- confirmed with backend
 
-const String _kServiceCreationUrl = 'https://emergency-website1221.netlify.app/';
+// CHANGED — no longer used. Submitting/editing a service now happens
+// entirely in-app via AddEditServiceScreen (POST/PATCH /services), so the
+// website-redirect constant and its launcher have been removed.
 
 class ServiceProvidersScreen extends StatefulWidget {
   const ServiceProvidersScreen({super.key});
@@ -68,14 +69,29 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     _cubit.loadFilters();
   }
 
-  Future<void> _openServiceCreationSite() async {
-    final uri = Uri.parse(_kServiceCreationUrl);
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched && mounted) {
+  // NEW — opens the in-app "Add a Service" form (POST /services). Replaces
+  // the old _openServiceCreationSite() that launched the website.
+  Future<void> _openAddService() async {
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => AddEditServiceScreen(cubit: _cubit)),
+    );
+    if (result == true && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Service submitted for review.')));
+    }
+  }
+
+  // NEW — opens the in-app "Edit Service" form (PATCH /services/{id}),
+  // pre-filled from a service the user already owns.
+  Future<void> _openEditService(ServiceModel service) async {
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AddEditServiceScreen(cubit: _cubit, existing: service),
+      ),
+    );
+    if (result == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not open the website. Please check your connection.'),
-        ),
+        const SnackBar(content: Text('Service updated and resubmitted for review.')),
       );
     }
   }
@@ -102,7 +118,7 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                 child: Column(
                   children: [
                     const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+                      padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
@@ -112,6 +128,18 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                             fontWeight: FontWeight.w800,
                             color: AppColors.primaryRed,
                           ),
+                        ),
+                      ),
+                    ),
+                    // NEW — tells people the cards are tappable now that
+                    // there's no separate "Edit" button on each card.
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Tap a service to edit and resubmit it.',
+                          style: TextStyle(fontSize: 12.5, color: AppColors.textGrey),
                         ),
                       ),
                     ),
@@ -148,8 +176,26 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                             padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                             itemCount: providers.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 16),
-                            itemBuilder: (context, index) =>
-                                ServiceProviderCard(provider: providers[index]),
+                            itemBuilder: (context, index) {
+                              final rawService = state.myServices[index];
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: () {
+                                  Navigator.of(sheetContext).pop(); // close sheet first
+                                  _openEditService(rawService);
+                                },
+                                child: Stack(
+                                  children: [
+                                    ServiceProviderCard(provider: providers[index]),
+                                    Positioned(
+                                      top: 8,
+                                      right: 8,
+                                      child: _StatusChip(status: rawService.status),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
                           );
                         },
                       ),
@@ -165,9 +211,9 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
   }
 
   void _useNearby() {
-  debugPrint('[ServiceProvidersScreen] Nearby tapped');
-  _cubit.selectNearby();
-}
+    debugPrint('[ServiceProvidersScreen] Nearby tapped');
+    _cubit.selectNearby();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -194,6 +240,12 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // CHANGED — "My Services" moved into this row as a
+                      // compact circular icon button (was a separate
+                      // full-width OutlinedButton row below the filters).
+                      // Saves a whole row of vertical space and keeps
+                      // provider-only chrome next to the other controls
+                      // instead of stacked underneath them.
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
                         child: Row(
@@ -224,28 +276,17 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                                 ),
                               ),
                             ),
+                            if (isProvider) ...[
+                              const SizedBox(width: 10),
+                              _CircleIconButton(
+                                icon: Icons.badge_outlined,
+                                tooltip: 'My Services',
+                                onTap: _openMyServices,
+                              ),
+                            ],
                           ],
                         ),
                       ),
-                      if (isProvider)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                          child: SizedBox(
-                            height: 44,
-                            child: OutlinedButton.icon(
-                              onPressed: _openMyServices,
-                              icon: const Icon(Icons.badge_outlined, size: 18),
-                              label: const Text('My Services'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.primaryRed,
-                                side: const BorderSide(color: AppColors.primaryRed),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(23),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
                       Expanded(
                         child: BlocBuilder<ServicesCubit, ServicesState>(
                           builder: (context, state) {
@@ -255,25 +296,30 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                // CHANGED — removed a dead/empty RichText
+                                // block that rendered nothing (no
+                                // TextSpan.text or .children were ever
+                                // set) and just added blank vertical space.
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
-                                      if (state.locationMode == ServiceLocationMode.nearby )
+                                      if (state.locationMode == ServiceLocationMode.nearby)
                                         Padding(
-                                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                                          padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
                                           child: _LocationContextBanner(
                                             icon: Icons.my_location,
                                             text: state.nearbyLabel ??
-                                                (state.nearbyLatitude != null && state.nearbyLongitude != null
+                                                (state.nearbyLatitude != null &&
+                                                        state.nearbyLongitude != null
                                                     ? '${state.nearbyLatitude!.toStringAsFixed(4)}, ${state.nearbyLongitude!.toStringAsFixed(4)}'
                                                     : 'Detecting your location…'),
                                           ),
                                         ),
                                       if (state.locationMode == ServiceLocationMode.homeGroup)
                                         Padding(
-                                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                                          padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
                                           child: _LocationContextBanner(
                                             icon: Icons.groups_outlined,
                                             text: state.homeGroupLabel != null
@@ -281,16 +327,6 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                                                 : 'Showing services in your home group',
                                           ),
                                         ),
-                                      RichText(
-                                        text: TextSpan(
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            color: AppColors.textGrey,
-                                            // ...
-                                          ),
-                                          // ...
-                                        ),
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -314,8 +350,8 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                                               ? const Center(
                                                   child: Text(
                                                     'No service providers match these filters.',
-                                                    style: TextStyle(
-                                                        color: AppColors.textGrey),
+                                                    style:
+                                                        TextStyle(color: AppColors.textGrey),
                                                   ),
                                                 )
                                               : ListView.separated(
@@ -337,13 +373,24 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                     ],
                   ),
                 ),
-                // Persistent CTA — stays fixed bottom-right regardless of
-                // scroll, and stays visible even for existing providers
-                // (per your requirement: it's for adding ANOTHER service).
+                // CHANGED — was a wide pill with two lines of text
+                // ("Do you have a useful service you'd like to add?").
+                // Swapped for a standard, shorter FloatingActionButton —
+                // still unmistakably an "add" action, much less visual
+                // weight, and stays fixed bottom-right on scroll like
+                // before (visible for existing providers too, since it's
+                // for adding ANOTHER service).
                 Positioned(
                   right: 16,
                   bottom: 16,
-                  child: _AddServiceCta(onTap: _openServiceCreationSite),
+                  child: FloatingActionButton.extended(
+                    heroTag: 'add_service_fab',
+                    backgroundColor: AppColors.primaryRed,
+                    foregroundColor: Colors.white,
+                    onPressed: _openAddService,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add service'),
+                  ),
                 ),
               ],
             );
@@ -443,52 +490,75 @@ class _FilterRow extends StatelessWidget {
   }
 }
 
-// ── Persistent CTA ───────────────────────────────────────────────────────
-
-class _AddServiceCta extends StatelessWidget {
+// NEW — compact circular tap target for provider-only actions next to the
+// filter bar (currently just "My Services"). Height-matched to the 46px
+// filter pill so the row stays visually aligned.
+class _CircleIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
   final VoidCallback onTap;
-  const _AddServiceCta({required this.onTap});
+  const _CircleIconButton({required this.icon, required this.tooltip, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(28),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          constraints: const BoxConstraints(maxWidth: 210),
-          decoration: BoxDecoration(
-            color: AppColors.disabledRed,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: const [
-              BoxShadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 4)),
-            ],
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.add_business_outlined, color: Colors.white, size: 20),
-              SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  "Do you have a useful service you'd like to add?",
-                  style: TextStyle(
-                    color: Colors.black,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
-                ),
-              ),
-            ],
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white,
+        shape: const CircleBorder(side: BorderSide(color: AppColors.borderGrey)),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Icon(icon, color: AppColors.primaryRed, size: 20),
           ),
         ),
       ),
     );
   }
 }
+
+// NEW — small pending/approved/rejected badge overlaid on each card in
+// "My Services", so resubmission status is visible without opening
+// anything.
+class _StatusChip extends StatelessWidget {
+  final String? status;
+  const _StatusChip({required this.status});
+
+  Color get _color {
+    switch (status) {
+      case 'approved':
+        return const Color(0xFF2E7D32);
+      case 'rejected':
+        return const Color(0xFFC62828);
+      default:
+        return const Color(0xFFB26A00); // pending / unknown
+    }
+  }
+
+  String get _label {
+    if (status == null || status!.isEmpty) return 'Pending';
+    return '${status![0].toUpperCase()}${status!.substring(1)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: _color,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        _label,
+        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
 class _LocationContextBanner extends StatelessWidget {
   final IconData icon;
   final String text;
