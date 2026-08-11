@@ -87,6 +87,12 @@ class EmergencyStatusBadge extends StatelessWidget {
 /// Horizontal row of status filter chips backed directly by
 /// [EmergencyStatusFilter] (All / New / In Progress / Capacity Reached /
 /// Finished) — the same enum `EmergencyListCubit` already expects.
+///
+/// CHANGED (revision 2) — was a row of filled `ChoiceChip`s (pill
+/// background + border). That read as heavier than a secondary filter
+/// row needs to be, so this is now plain text with a thin underline —
+/// grey by default, `AppColors.primaryRed` for both text and underline
+/// when selected.
 class EmergencyFilterChips extends StatelessWidget {
   final EmergencyStatusFilter selected;
   final ValueChanged<EmergencyStatusFilter> onChanged;
@@ -96,28 +102,34 @@ class EmergencyFilterChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 38,
+      height: 34,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: EmergencyStatusFilter.values.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, __) => const SizedBox(width: 20),
         itemBuilder: (context, index) {
           final filter = EmergencyStatusFilter.values[index];
           final isSelected = filter == selected;
-          return ChoiceChip(
-            label: Text(filter.label),
-            selected: isSelected,
-            onSelected: (_) => onChanged(filter),
-            labelStyle: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: isSelected ? Colors.white : AppColors.textDark,
-            ),
-            selectedColor: AppColors.primaryRed,
-            backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(30),
-              side: const BorderSide(color: AppColors.borderGrey),
+          final color = isSelected ? AppColors.primaryRed : AppColors.textGrey;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onChanged(filter),
+            child: IntrinsicWidth(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    filter.label,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: color,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(height: 2, width: double.infinity, color: color.withOpacity(isSelected ? 1 : 0.4)),
+                ],
+              ),
             ),
           );
         },

@@ -14,7 +14,6 @@ import 'theme/app_theme.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'core/fcm_service.dart';
-import 'cubits/theme/theme_cubit.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,7 +38,6 @@ class EmergencyAuthApp extends StatefulWidget {
   static final TrustVerificationCubit trustVerificationCubit =
       TrustVerificationCubit();
   static final AuthCubit authCubit = AuthCubit();
-  static final ThemeCubit themeCubit = ThemeCubit();
 
   @override
   State<EmergencyAuthApp> createState() => _EmergencyAuthAppState();
@@ -129,30 +127,25 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
     return true;
   }
 
-  // NEW — this is what SplashScreen awaits. First launch ever (per
-  // OnboardingPreferences, backed by shared_preferences) goes to
-  // OnboardingScreen. Every launch after the user taps through
-  // onboarding skips it entirely and falls back to the exact same
-  // _hasValidSession() check that used to drive the FutureBuilder below,
-  // so Home-vs-SignUp behavior for logged-in/logged-out users is
-  // unchanged.
-  Future<Widget> _resolveInitialScreen() async {
+  // NEW — this is what SplashScreen waits for once its fixed timer is
+  // up. It only ever does a fast, local check (the onboarding flag),
+  // so it can never hang the splash. First launch ever ->
+  // OnboardingScreen. Every launch after that -> _SessionGate, which
+  // restores the app's ORIGINAL startup behavior exactly: a loading
+  // spinner shown for however long _hasValidSession() takes (no
+  // cutoff), then Home or SignUp once it resolves.
+  Future<Widget> _screenAfterSplash() async {
     final seenOnboarding = await OnboardingPreferences.hasSeenOnboarding();
     if (!seenOnboarding) {
       return const OnboardingScreen();
     }
-
-    final isLoggedIn = await _hasValidSession();
-    return isLoggedIn ? const HomeScreen() : const SignUpScreen();
+    return _SessionGate(hasValidSession: _hasValidSession);
   }
 
  @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-         BlocProvider<ThemeCubit>.value(
-           value: EmergencyAuthApp.themeCubit,
-         ),
          BlocProvider<AuthCubit>.value(
            value: EmergencyAuthApp.authCubit,
          ),
@@ -160,23 +153,53 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
            value: EmergencyAuthApp.trustVerificationCubit,
          ),
        ],
-       child: BlocBuilder<ThemeCubit, ThemeMode>(
-         builder: (context, themeMode) {
-           return MaterialApp(
+       child: MaterialApp(
               title: 'Soteria – Emergency Response',
               debugShowCheckedModeBanner: false,
   
-              theme: lightTheme,
-              darkTheme: darkTheme,
-              themeMode: themeMode,
+              theme: appTheme,
   
+               // CHANGED: was a FutureBuilder<bool> driving _hasValidSession()
+               // directly as the very first thing on screen. Now SplashScreen
+               // is a pure 2-second timer (matching the Figma splash) that
+               // never waits on the network, and _screenAfterSplash() decides
+               // where to go next — Onboarding on first launch ever,
+               // otherwise _SessionGate, which is exactly the original
+               // FutureBuilder/spinner logic this app had before.
               home: SplashScreen(
-                minDuration: const Duration(seconds: 3),
-                onReady: _resolveInitialScreen,
+                duration: const Duration(seconds: 2),
+                onDone: _screenAfterSplash,
               ),
-            );
-        },
-      ),
+            )
+      );
+  }
+}
+
+
+// Restores the app's ORIGINAL startup behavior exactly as it was
+// before onboarding/splash were added: show a centered loading spinner
+// for however long hasValidSession() takes — no cutoff — then land on
+// Home or SignUp once it resolves. Only ever reached after the
+// splash's fixed 2s timer, and only once we already know onboarding
+// was completed on a previous launch.
+class _SessionGate extends StatelessWidget {
+  const _SessionGate({required this.hasValidSession});
+ 
+  final Future<bool> Function() hasValidSession;
+ 
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: hasValidSession(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final isLoggedIn = snapshot.data ?? false;
+        return isLoggedIn ? const HomeScreen() : const SignUpScreen();
+      },
     );
   }
 }

@@ -49,13 +49,20 @@ class EmergencyDashboardScreen extends StatelessWidget {
             'Emergency Status',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: AppColors.textDark),
           ),
-          bottom: const TabBar(
+          bottom: TabBar(
             isScrollable: true,
+            // CHANGED — a scrollable TabBar defaults to `TabAlignment.startOffset`
+            // in current Material 3, which reserves a large leading gap (roughly
+            // as if a back button were there). `TabAlignment.start` removes that
+            // and left-aligns the first tab, then `labelPadding` below controls
+            // the small, deliberate margin instead.
+            tabAlignment: TabAlignment.start,
+            labelPadding: const EdgeInsets.only(left: 4, right: 20),
             labelColor: AppColors.primaryRed,
             unselectedLabelColor: AppColors.textGrey,
             indicatorColor: AppColors.primaryRed,
-            labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-            tabs: [
+            labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            tabs: const [
               Tab(text: 'My Reports'),
               Tab(text: 'My Participations'),
               Tab(text: 'Explore'),

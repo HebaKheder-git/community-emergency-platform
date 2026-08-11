@@ -2,10 +2,9 @@
 //
 // NEW — "track the progress of an emergency case" screen. Reachable from
 // any of the dashboard's four tabs and from the Home screen's active-case
-// card. Shows a status tracker, the case's info, a chat shortcut (when
-// `chat_access` is true), and — for whoever is allowed to act on this
-// specific case — a Resolve button (and, for the reporter's own still-open
-// case, a Re-ping/retry button too).
+// card. Shows a status tracker, the case's info, and — for whoever is
+// allowed to act on this specific case — a Resolve button (and, for the
+// reporter's own still-open case, a Re-ping/retry button too).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,7 +14,6 @@ import '../cubits/emergency_case_detail/emergency_case_detail_cubit.dart';
 import '../cubits/emergency_case_detail/emergency_case_detail_state.dart';
 import '../widgets/emergency_status_widgets.dart';
 import '../widgets/primary_button.dart';
-import 'community_chat_screen.dart';
 
 class EmergencyCaseDetailScreen extends StatelessWidget {
   final int emergencyId;
@@ -164,26 +162,6 @@ class _CaseDetailView extends StatelessWidget {
                   ],
                 ),
               ),
-
-              if (case_.chatAccess == true) ...[
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  // NOTE: this opens the general community chat since
-                  // there isn't yet a case-scoped chat route in the
-                  // screens we have — swap this out once one exists.
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const CommunityChatScreen()),
-                  ),
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text('Open Chat'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    foregroundColor: AppColors.textDark,
-                    side: const BorderSide(color: AppColors.borderGrey),
-                  ),
-                ),
-              ],
 
               if (canAct) ...[
                 const SizedBox(height: 28),

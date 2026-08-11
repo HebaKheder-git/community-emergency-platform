@@ -41,7 +41,6 @@ import 'account_verification_intro_screen.dart';
 import 'login_screen.dart';
 import '../repositories/auth_repository.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../cubits/theme/theme_cubit.dart';
 import 'help_support_screen.dart';
 import 'terms_policies_screen.dart';
 
@@ -62,7 +61,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // ── Account toggles ────────────────────────────────────────────────────────
   bool _isAnonymous = false;
   bool _allowRating = true;
-
+  bool _isDarkTheme = false;
   // EDITED — there is still no GET /me endpoint, so we can't fetch the real
   // signed-up-with value from the backend. We read back whatever email was
   // cached locally at sign up / login time (see TokenStorage). Since
@@ -510,11 +509,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             label: 'Visit our Website',
                             onTap: () async {
                               final Uri url = Uri.parse('https://genuine-rolypoly-3c6959.netlify.app');
-                              if (await canLaunchUrl(url)) {
-                                await launchUrl(
-                                  url,
-                                  mode: LaunchMode.externalApplication,
-                                );
+                              try {
+                                final launched = await launchUrl(url, mode: LaunchMode.externalApplication);
+                                if (!launched && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text("Couldn't open the website.")),
+                                  );
+                                }
+                              } catch (_) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text("Couldn't open the website.")),
+                                  );
+                                }
                               }
                             },
                             showDivider: false,
@@ -529,33 +536,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const _SectionHeader(label: 'App settings'),
                       const SizedBox(height: 8),
                       _SettingsCard(
-                        items: [
-                          _SettingsTile(
-                            icon: Icons.dark_mode_outlined,
-                            label: 'Light theme / Dark theme',
-
-                            trailing: Switch(
-                              value: context.watch<ThemeCubit>().state == ThemeMode.dark,
-
-                              onChanged: (val) {
-                                context.read<ThemeCubit>().toggleTheme(val);
-                              },
-
-                              activeColor: Colors.white,
-                              activeTrackColor: AppColors.primaryRed,
-                              inactiveThumbColor: Colors.white,
-                              inactiveTrackColor: AppColors.borderGrey,
-
-                              thumbColor: WidgetStateProperty.all(Colors.white),
+                        items: [                           
+                          _SettingsTile(                             
+                            icon: Icons.dark_mode_outlined,                             
+                            label: 'Light theme/ Dark theme',                             
+                            trailing: Switch(                               
+                              value: _isDarkTheme,                               
+                              onChanged: (val) =>                                   
+                              setState(() => _isDarkTheme = val),                               
+                              activeColor: Colors.white,                               
+                              activeTrackColor: AppColors.primaryRed,                               
+                              inactiveThumbColor: Colors.white,                               
+                              inactiveTrackColor: AppColors.borderGrey,                               
+                              thumbColor: WidgetStateProperty.all(Colors.white),                             
+                              ),                             
+                            onTap: () =>                                 
+                              setState(() => _isDarkTheme = !_isDarkTheme),                           
                             ),
-
-                            onTap: () {
-                              final isDark =
-                                  context.read<ThemeCubit>().state == ThemeMode.dark;
-
-                              context.read<ThemeCubit>().toggleTheme(!isDark);
-                            },
-                          ),
                           _SettingsTile(
                             icon: Icons.translate_rounded,
                             label: 'App language',

@@ -58,12 +58,16 @@ class OnboardingScreen extends StatelessWidget {
                   height: (size.width * 0.22).clamp(72.0, 110.0),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Soteria',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w500,
+                const SizedBox(
+                  width: double.infinity,
+                  child: Text(
+                    'Soteria',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
                 const Spacer(),
@@ -82,23 +86,29 @@ class OnboardingScreen extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'Step In, Stay Close.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
+                        const SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            'Step In, Stay Close.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),
-                        Text(
-                          'because the nearest hero . .\ncould be You .',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.9),
-                            fontSize: 15,
-                            height: 1.4,
+                        SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            'because the nearest hero . .\ncould be You .',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.9),
+                              fontSize: 15,
+                              height: 1.4,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 20),

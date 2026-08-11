@@ -35,6 +35,7 @@ import '../models/emergency_active_status.dart';
 import '../widgets/active_emergency_card.dart';
 import 'emergency_dashboard_screen.dart';
 import 'emergency_case_detail_screen.dart';
+import '../core/emergency_action_rules.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // HomeScreen — the persistent bottom-tab "shell" for the whole app.
@@ -424,15 +425,18 @@ class _HomeScreenState extends State<HomeScreen>
                             return BlocBuilder<EmergencyReportCubit, EmergencyReportState>(
                               bloc: _reportCubit,
                               builder: (context, reportState) {
-                                return ActiveEmergencyCard(
-                                  caseDetail:
-                                      reportState is EmergencyReportActive ? reportState.myCase : null,
-                                  isCreator: true,
-                                  isLoading: reportState is EmergencyReportLoading,
-                                  isRetrying:
-                                      reportState is EmergencyReportActive ? reportState.isRetrying : false,
-                                  onRetry: () => _reportCubit.retry(),
-                                  onViewDetails: () => _openActiveCaseDetails(activeStatus.activeEmergencyId),
+                                final myCase = reportState is EmergencyReportActive ? reportState.myCase : null;
+                                final canRetry = myCase != null && EmergencyActionRules.canRetry(myCase);
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                                  child: ActiveEmergencyCard(
+                                    caseDetail: myCase,
+                                    isCreator: true,
+                                    isLoading: reportState is EmergencyReportLoading,
+                                    isRetrying: reportState is EmergencyReportActive ? reportState.isRetrying : false,
+                                    onRetry: canRetry ? () => _reportCubit.retry() : null,   // null once the limit's hit
+                                    onViewDetails: () => _openActiveCaseDetails(activeStatus.activeEmergencyId),
+                                  ),
                                 );
                               },
                             );
@@ -442,10 +446,13 @@ class _HomeScreenState extends State<HomeScreen>
                           // for a case the user only joined, so this card
                           // stays lightweight and defers full details to
                           // the case detail screen.
-                          return ActiveEmergencyCard(
-                            caseDetail: null,
-                            isCreator: false,
-                            onViewDetails: () => _openActiveCaseDetails(activeStatus.activeEmergencyId),
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: ActiveEmergencyCard(
+                              caseDetail: null,
+                              isCreator: false,
+                              onViewDetails: () => _openActiveCaseDetails(activeStatus.activeEmergencyId),
+                            ),
                           );
                         },
                       ),

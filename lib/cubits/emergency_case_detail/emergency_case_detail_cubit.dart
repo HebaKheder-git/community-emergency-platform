@@ -62,6 +62,15 @@ class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
   }
 
   /// NEW
+  ///
+  /// CHANGED (revision 2) — on a known business-rule rejection
+  /// (EMERGENCY_RETRY_LIMIT_REACHED / EMERGENCY_ALREADY_CLOSED) this now
+  /// updates the case's own `canRetry` / `isClosed` flags locally instead
+  /// of just stopping the spinner. `EmergencyActionRules.canRetry` reads
+  /// those flags, so the Re-ping button disappears on its own the moment
+  /// the limit is hit — no separate error toast needed for that case. Any
+  /// other failure (network, etc.) just stops the spinner as before, since
+  /// we don't have a case_ update to reflect for those.
   Future<void> retry() async {
     final current = state;
     if (current is! EmergencyCaseDetailLoaded) return;
@@ -72,12 +81,25 @@ class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
         caseDetail: current.caseDetail.copyWith(
           status: updated.status,
           retryCount: updated.retryCount,
+          canRetry: updated.canRetry,
         ),
         isRetrying: false,
       ));
-    } on ApiException {
-      // EMERGENCY_RETRY_LIMIT_REACHED / EMERGENCY_ALREADY_CLOSED — just
-      // stop the spinner, the card above still shows the last known state.
+    } on ApiException catch (e) {
+      if (e.errorCode == 'EMERGENCY_RETRY_LIMIT_REACHED') {
+        emit(current.copyWith(
+          caseDetail: current.caseDetail.copyWith(canRetry: false),
+          isRetrying: false,
+        ));
+        return;
+      }
+      if (e.errorCode == 'EMERGENCY_ALREADY_CLOSED') {
+        emit(current.copyWith(
+          caseDetail: current.caseDetail.copyWith(isClosed: true),
+          isRetrying: false,
+        ));
+        return;
+      }
       emit(current.copyWith(isRetrying: false));
     }
   }

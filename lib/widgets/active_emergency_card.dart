@@ -8,6 +8,12 @@
 //   - participant flow: a lighter card, since there's no "my-case" style
 //     endpoint for a case you only joined — full details are one tap away
 //     via "View Details" (EmergencyCaseDetailScreen).
+//
+// CHANGED (revision 2) — this used to be a small, fixed-280px-wide card
+// with the two action buttons squeezed into one Row. It's now a full-width
+// "hero" card (caller wraps it in horizontal padding) with a large status
+// icon and stacked, full-width buttons, matching the visual weight the SOS
+// button used to have instead of feeling like an afterthought next to it.
 
 import 'package:flutter/material.dart';
 import '../models/emergency_case.dart';
@@ -22,6 +28,9 @@ class ActiveEmergencyCard extends StatelessWidget {
   final bool isCreator;
   final bool isRetrying;
   final bool isLoading;
+
+  /// Pass null (not just a no-op callback) to hide the Re-ping button
+  /// entirely — e.g. once the retry limit has been reached.
   final VoidCallback? onRetry;
   final VoidCallback onViewDetails;
 
@@ -39,54 +48,52 @@ class ActiveEmergencyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     if (isLoading) {
       return const SizedBox(
-        width: 230,
-        height: 230,
+        height: 260,
         child: Center(child: CircularProgressIndicator()),
       );
     }
 
+    final statusColor =
+        caseDetail != null ? emergencyStatusColor(caseDetail!.status) : AppColors.primaryRed;
+    final showRetry = isCreator && onRetry != null;
+
     return Container(
-      width: 280,
-      padding: const EdgeInsets.all(20),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(24, 30, 24, 24),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.primaryRed.withOpacity(0.25), width: 1.5),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: AppColors.primaryRed.withOpacity(0.2), width: 1.5),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 24, offset: const Offset(0, 10)),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.primaryRed.withOpacity(0.12),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Icon(Icons.warning_rounded, color: AppColors.primaryRed, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  isCreator ? 'Your emergency is active' : "You're helping with an emergency",
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textDark),
-                ),
-              ),
-            ],
+          Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(color: statusColor.withOpacity(0.12), shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: Icon(Icons.warning_rounded, color: statusColor, size: 42),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
+          Text(
+            isCreator ? 'Your emergency is active' : "You're helping with an emergency",
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textDark),
+          ),
+          const SizedBox(height: 10),
           if (caseDetail != null) ...[
-            Row(
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                Expanded(
-                  child: Text(
-                    caseDetail!.caseType.isEmpty ? 'Emergency case' : caseDetail!.caseType,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textDark),
-                  ),
+                Text(
+                  caseDetail!.caseType.isEmpty ? 'Emergency case' : caseDetail!.caseType,
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.textGrey),
                 ),
                 EmergencyStatusBadge(
                   label: emergencyStatusLabel(caseDetail!.status),
@@ -94,55 +101,58 @@ class ActiveEmergencyCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Text(
               'Reported ${timeAgo(caseDetail!.createdAt)}',
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textGrey),
+              style: const TextStyle(fontSize: 13, color: AppColors.textGrey),
             ),
-            const SizedBox(height: 18),
-          ] else ...[
+          ] else
             const Text(
               "We'll keep you updated as it progresses.",
-              style: TextStyle(fontSize: 13, color: AppColors.textGrey, height: 1.5),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: AppColors.textGrey, height: 1.5),
             ),
-            const SizedBox(height: 18),
-          ],
-          Row(
-            children: [
-              if (isCreator && onRetry != null) ...[
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: isRetrying ? null : onRetry,
-                    icon: isRetrying
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.campaign_outlined, size: 18),
-                    label: Text(isRetrying ? 'Re-pinging…' : 'Re-ping'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primaryRed,
-                      side: const BorderSide(color: AppColors.primaryRed),
-                    ),
-                  ),
+          const SizedBox(height: 26),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: onViewDetails,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryRed,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              child: const Text('View Details', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+            ),
+          ),
+          if (showRetry) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: isRetrying ? null : onRetry,
+                icon: isRetrying
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.campaign_outlined, size: 20),
+                label: Text(
+                  isRetrying ? 'Re-pinging…' : 'Re-ping for help',
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: onViewDetails,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryRed,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('View Details'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryRed,
+                  side: const BorderSide(color: AppColors.primaryRed, width: 1.5),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -150,8 +160,15 @@ class ActiveEmergencyCard extends StatelessWidget {
 }
 
 /// Small icon button for the Home header, next to the notification bell,
-/// that opens the 4-tab emergency dashboard. Shows a red dot while the
-/// user has an active emergency so it doubles as a status indicator.
+/// that opens the 4-tab emergency dashboard.
+///
+/// CHANGED (revision 2) — was a white circle with a grey border, which
+/// didn't match the notification bell. Now uses the same light-grey-fill /
+/// dark-icon look the bell uses elsewhere in this screen (the avatar
+/// circle next to it is `Color(0xFFEDEDED)`, so this reuses that). The red
+/// dot is kept as a status indicator (it means something — you have an
+/// active emergency — not just a style choice) but everything else is
+/// grey/black now.
 class EmergencyStatusIconButton extends StatelessWidget {
   final bool hasActive;
   final VoidCallback onTap;
@@ -165,10 +182,9 @@ class EmergencyStatusIconButton extends StatelessWidget {
       child: Container(
         width: 44,
         height: 44,
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           shape: BoxShape.circle,
-          color: Colors.white,
-          border: Border.all(color: AppColors.borderGrey, width: 1.5),
+          color: Color(0xFFEDEDED),
         ),
         child: Stack(
           children: [
@@ -177,12 +193,16 @@ class EmergencyStatusIconButton extends StatelessWidget {
             ),
             if (hasActive)
               Positioned(
-                right: 10,
-                top: 10,
+                right: 9,
+                top: 9,
                 child: Container(
                   width: 9,
                   height: 9,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.primaryRed),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.primaryRed,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
                 ),
               ),
           ],
