@@ -13,19 +13,14 @@ class ServicesRepository {
 
   Future<List<ServiceCategoryModel>> getCategories() async {
     const path = '/services/categories';
-    debugPrint('[ServicesRepository] GET $path');
     final json = await _api.get(path);
-    logJson('[ServicesRepository] GET $path -> raw', json);
     final result = _parseCategoryList(json);
-    debugPrint('[ServicesRepository] GET $path -> parsed ${result.length} categories');
     return result;
   }
 
   Future<List<String>> getCities() async {
     const path = '/services/cities';
-    debugPrint('[ServicesRepository] GET $path');
     final json = await _api.get(path);
-    logJson('[ServicesRepository] GET $path -> raw', json);
     final raw = json['data'];
     final result = raw is List
         ? raw
@@ -37,29 +32,20 @@ class ServicesRepository {
             .where((c) => c.isNotEmpty)
             .toList()
         : <String>[];
-    debugPrint('[ServicesRepository] GET $path -> parsed cities: $result');
     return result;
   }
 
   Future<ServicesListResult> getServicesByCity(String city) async {
     final path = '/services/cities/${Uri.encodeComponent(city)}/services';
-    debugPrint('[ServicesRepository] GET $path');
     final json = await _api.get(path);
-    logJson('[ServicesRepository] GET $path -> raw', json);
     final result = _parseServiceListResult(json);
-    debugPrint(
-        '[ServicesRepository] GET $path -> ${result.services.length} service(s), meta.context=${result.meta.context}');
     return result;
   }
 
   Future<ServicesListResult> getHomeGroupServices() async {
     const path = '/services/home';
-    debugPrint('[ServicesRepository] GET $path');
     final json = await _api.get(path);
-    logJson('[ServicesRepository] GET $path -> raw', json);
     final result = _parseServiceListResult(json);
-    debugPrint(
-        '[ServicesRepository] GET $path -> ${result.services.length} service(s), meta.context=${result.meta.context}, meta.groupName=${result.meta.groupName}');
     return result;
   }
 
@@ -68,22 +54,15 @@ class ServicesRepository {
     required double longitude,
   }) async {
     final path = '/services?latitude=$latitude&longitude=$longitude';
-    debugPrint('[ServicesRepository] GET $path');
     final json = await _api.get(path);
-    logJson('[ServicesRepository] GET $path -> raw', json);
     final result = _parseServiceListResult(json);
-    debugPrint(
-        '[ServicesRepository] GET $path -> ${result.services.length} service(s), meta.context=${result.meta.context}');
     return result;
   }
 
   Future<ServicesListResult> getMyServices() async {
     const path = '/services/my';
-    debugPrint('[ServicesRepository] GET $path');
     final json = await _api.get(path);
-    logJson('[ServicesRepository] GET $path -> raw', json);
     final result = _parseServiceListResult(json);
-    debugPrint('[ServicesRepository] GET $path -> ${result.services.length} service(s)');
     return result;
   }
 
@@ -119,16 +98,13 @@ class ServicesRepository {
       'contact_phone': contactPhone,
       'availability': _encodeAvailability(availability),
     });
-    debugPrint('[ServicesRepository] POST $path (multipart)');
     final json = await _api.postMultipart(path, formData);
     logJson('[ServicesRepository] POST $path -> raw', json);
     final data = json['data'];
     if (data is Map<String, dynamic>) {
       final result = ServiceModel.fromJson(data);
-      debugPrint('[ServicesRepository] POST $path -> id=${result.id} status=${result.status}');
       return result;
     }
-    debugPrint('[ServicesRepository] POST $path -> unexpected response shape: $json');
     throw const ApiException('Unexpected response from server.');
   }
 
@@ -165,14 +141,11 @@ class ServicesRepository {
     final formData = FormData.fromMap(fields);
     debugPrint('[ServicesRepository] PATCH $path (multipart) fields=${fields.keys}');
     final json = await _api.patchMultipart(path, formData);
-    logJson('[ServicesRepository] PATCH $path -> raw', json);
     final data = json['data'];
     if (data is Map<String, dynamic>) {
       final result = ServiceModel.fromJson(data);
-      debugPrint('[ServicesRepository] PATCH $path -> id=${result.id} status=${result.status}');
       return result;
     }
-    debugPrint('[ServicesRepository] PATCH $path -> unexpected response shape: $json');
     throw const ApiException('Unexpected response from server.');
   }
   // ────────────────────────────────────────────────────────────────────
@@ -182,7 +155,6 @@ class ServicesRepository {
     if (raw is List) {
       return raw.whereType<Map<String, dynamic>>().map(ServiceCategoryModel.fromJson).toList();
     }
-    debugPrint('[ServicesRepository] _parseCategoryList: unexpected shape, defaulting to []');
     return const [];
   }
 
@@ -192,9 +164,7 @@ class ServicesRepository {
     final services = raw is List
         ? raw.whereType<Map<String, dynamic>>().map(ServiceModel.fromJson).toList()
         : <ServiceModel>[];
-    if (raw is! List) {
-      debugPrint('[ServicesRepository] _parseServiceListResult: unexpected data shape, defaulting to []');
-    }
+    
     final meta = ServicesListMeta.fromJson(json['meta'] as Map<String, dynamic>?);
     return ServicesListResult(services: services, meta: meta);
   }

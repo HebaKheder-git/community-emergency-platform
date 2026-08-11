@@ -10,7 +10,15 @@ import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
 import '../cubits/services/services_cubit.dart';
 import '../cubits/services/services_state.dart';
-import 'add_edit_service_screen.dart'; // NEW — replaces the website redirect
+import 'add_edit_service_screen.dart'; 
+import '../core/token_storage.dart';
+import '../models/booking.dart';
+import '../cubits/bookings/bookings_cubit.dart';
+import '../cubits/bookings/bookings_state.dart';
+import '../widgets/request_service_sheet.dart';
+import 'my_bookings_screen.dart';
+import 'service_detail_sheet.dart';
+import '../cubits/emergency_group/emergency_group_cubit.dart';
 
 /// ⚠️ CONFIRM WITH BACKEND — this is NOT "ServicesMgr" (that's the
 /// dashboard/staff role for reviewing submissions, per the Postman
@@ -33,6 +41,9 @@ class ServiceProvidersScreen extends StatefulWidget {
 class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     with WidgetsBindingObserver {
   late final ServicesCubit _cubit;
+  late final BookingsCubit _bookingsCubit; // NEW
+  int? _currentUserId; 
+  // NEW — used to hide "Request Now" on your own services
   // late final LocationCubit _locationCubit;
 
   @override
@@ -42,6 +53,11 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     _cubit = ServicesCubit()
       ..loadFilters()
       ..selectHomeGroup(); // default source shown on first open
+    _bookingsCubit = BookingsCubit(); // NEW
+    _bookingsCubit.loadMyBookings(); // NEW — so tapping a card has group context ready
+    TokenStorage().readId().then((id) { // NEW
+      if (mounted) setState(() => _currentUserId = id);
+    });
     // _locationCubit = LocationCubit()..loadLocation();
   }
 
@@ -49,6 +65,7 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cubit.close();
+    _bookingsCubit.close(); // NEW
     // _locationCubit.close();
     super.dispose();
   }
@@ -215,10 +232,95 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     _cubit.selectNearby();
   }
 
+  void _openMyBookings(bool isProvider) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MyBookingsScreen(cubit: _bookingsCubit, isProvider: isProvider, currentUserId: _currentUserId,),
+      ),
+    );
+  }
+
+  Future<void> _requestService(BuildContext context, ServiceModel service) async {
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => RequestServiceSheet(
+        serviceName: service.name,
+        onSubmit: ({
+          required latitude,
+          required longitude,
+          required city,
+          notes,
+          required scheduledAt,
+        }) =>
+            _bookingsCubit.requestService(
+          serviceId: service.id,
+          latitude: latitude,
+          longitude: longitude,
+          city: city,
+          notes: notes,
+          scheduledAt: scheduledAt,
+        ),
+      ),
+    );
+    if (ok == true && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Request sent.')));
+    }
+  }
+
+  void _openServiceDetail(ServiceModel service) {
+    // CHANGED — group context for VIEWING ratings now comes from the
+    // user's own emergency group, not from having booked this service.
+    // ⚠️ ASSUMPTION — I'm reading this via context.read<EmergencyGroupCubit>(),
+    // assuming it's provided app-wide the same way AuthCubit/
+    // TrustVerificationCubit are in main.dart (EmergencyGroupCubit's own
+    // doc comment — "call loadHomeGroup() once when the app starts, e.g.
+    // HomeScreen.initState" — strongly implies this). If it's NOT
+    // provided at the app root, this line will crash with a
+    // ProviderNotFoundException — tell me and I'll have this screen
+    // create + load its own instance instead.
+    final homeGroupId = context.read<EmergencyGroupCubit>().state.homeGroupInfo?.groupId;
+
+    Booking? completed;
+    Booking? any;
+    for (final b in _bookingsCubit.state.myBookings) {
+      if (b.serviceId != service.id || b.groupId == null) continue;
+      any ??= b;
+      if (b.status == BookingStatus.completed) {
+        completed = b;
+        break;
+      }
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => ServiceDetailSheet(
+        service: service,
+        // Home group first; a booking's own group only as a fallback.
+        contextGroupId: homeGroupId ?? completed?.groupId ?? any?.groupId,
+        ratableGroupId: completed?.groupId,
+        currentUserId: _currentUserId,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return BlocProvider.value(
-      value: _cubit,
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider.value(value: _cubit),
+        BlocProvider.value(value: _bookingsCubit), // NEW
+      ],
       child: Container(
         color: const Color(0xFFF0F0F0),
         child: BlocBuilder<AuthCubit, AuthState>(
@@ -226,12 +328,7 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
             final verified = authState.isTrusted;
             if (!verified) return const UnverifiedAccessNotice();
 
-            // ⚠️ NEEDS YOUR CONFIRMATION — I don't have auth_state.dart, so
-            // I don't know if `hasRole` exists on AuthState the way it
-            // does on MeResult. If this line doesn't compile, replace it
-            // with whatever field actually holds the roles, e.g.
-            //   authState.me?.hasRole(provider) ?? false
-            //   authState.roles.contains(provider)
+            // CONFIRMED
             final isProvider = authState.roles.contains(provider);
 
             return Stack(
@@ -284,6 +381,12 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                                 onTap: _openMyServices,
                               ),
                             ],
+                            const SizedBox(width: 10), // NEW
+                            _CircleIconButton( // NEW
+                              icon: Icons.assignment_outlined,
+                              tooltip: 'My Bookings',
+                              onTap: () => _openMyBookings(isProvider),
+                            ),
                           ],
                         ),
                       ),
@@ -360,9 +463,17 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
                                                   itemCount: providers.length,
                                                   separatorBuilder: (_, __) =>
                                                       const SizedBox(height: 16),
-                                                  itemBuilder: (context, index) =>
-                                                      ServiceProviderCard(
-                                                          provider: providers[index]),
+                                                  itemBuilder: (context, index) {
+                                                    final service = state.filteredServices[index];
+                                                    return ServiceProviderCard(
+                                                      provider: providers[index],
+                                                      isOwnService: _currentUserId != null &&
+                                                          service.userId == _currentUserId,
+                                                      onRequestNow: () =>
+                                                          _requestService(context, service),
+                                                      onTap: () => _openServiceDetail(service),
+                                                    );
+                                                  },
                                                 ),
                                 ),
                               ],

@@ -1,5 +1,3 @@
-// lib/widgets/service_provider_card.dart
-
 import 'package:flutter/material.dart';
 import 'package:soteria/models/marketplace.dart';
 import '../theme/app_theme.dart';
@@ -9,6 +7,11 @@ import '../models/service_provider.dart';
 /// image/icon box on the left, name + category/price + location/
 /// availability + contact methods on the right.
 ///
+/// CHANGED — added a "Request Now" button, bottom-right of the card, via
+/// [onRequestNow]. It's hidden when [onRequestNow] is null (e.g. inside
+/// the "My Services" sheet, which doesn't pass one) or when
+/// [isOwnService] is true — you can't book your own listing.
+///
 /// The left-hand box shows [ServiceProvider.imagePath] (via Image.asset
 /// or Image.network — just swap the builder below) when it's set;
 /// otherwise it falls back to an icon for the provider's category. No
@@ -16,11 +19,15 @@ import '../models/service_provider.dart';
 class ServiceProviderCard extends StatelessWidget {
   final ServiceProvider provider;
   final VoidCallback? onTap;
+  final VoidCallback? onRequestNow; // NEW
+  final bool isOwnService; // NEW
 
   const ServiceProviderCard({
     super.key,
     required this.provider,
     this.onTap,
+    this.onRequestNow, // NEW
+    this.isOwnService = false, // NEW
   });
 
   @override
@@ -36,72 +43,103 @@ class ServiceProviderCard extends StatelessWidget {
             color: AppColors.maroonCard,
             borderRadius: BorderRadius.circular(18),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // CHANGED — the content used to be the Row below, directly.
+          // Wrapped in a Column so "Request Now" can sit under it,
+          // right-aligned — i.e. the bottom-right corner of the card.
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ImageBox(provider: provider),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      provider.name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (provider.providerName != null && provider.providerName!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        'by ${provider.providerName}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      provider.category.name,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ImageBox(provider: provider),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.location_on_outlined,
-                            size: 15, color: Colors.white70),
-                        const SizedBox(width: 4),
-                        Expanded(
+                        Text(
+                          provider.name,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (provider.providerName != null && provider.providerName!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
                           child: Text(
-                            '${provider.city ?? '—'}  |  ${provider.availabilityLabel}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                            'by ${provider.providerName}',
                             style: const TextStyle(
                               color: Colors.white70,
-                              fontSize: 13.5,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
+                        const SizedBox(height: 6),
+                        Text(
+                          provider.category.name,
+                          style: const TextStyle(color: Colors.white, fontSize: 14),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.location_on_outlined,
+                                size: 15, color: Colors.white70),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                '${provider.city ?? '—'}  |  ${provider.availabilityLabel}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 14,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: provider.contacts
+                              .map((c) => _ContactChip(contact: c))
+                              .toList(),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 14,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: provider.contacts
-                          .map((c) => _ContactChip(contact: c))
-                          .toList(),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+              // NEW — "Request Now", bottom-right of the card.
+              if (onRequestNow != null && !isOwnService) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: ElevatedButton(
+                    onPressed: onRequestNow,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.maroonCard,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      minimumSize: Size.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    child: const Text(
+                      'Request Now',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
