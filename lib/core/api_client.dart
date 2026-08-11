@@ -118,9 +118,11 @@ class ApiClient {
     final data = response.data;
     String message = 'Something went wrong. Please try again.';
     final fieldErrors = <String, List<String>>{};
+    String? errorCode; // NEW — e.g. USER_HAS_ACTIVE_EMERGENCY
 
     if (data is Map<String, dynamic>) {
       if (data['message'] is String) message = data['message'] as String;
+      if (data['error_code'] is String) errorCode = data['error_code'] as String; // NEW
       final errors = data['errors'];
       if (errors is Map) {
         errors.forEach((key, value) {
@@ -128,8 +130,11 @@ class ApiClient {
             fieldErrors[key.toString()] = value.map((v) => v.toString()).toList();
           }
         });
-        // Prefer the first field error as the headline message if present.
-        if (fieldErrors.isNotEmpty) {
+        // Prefer the first field error as the headline message — but only
+        // for plain validation errors. Labeled business errors already
+        // have the right message at the top level (e.g. "You already have
+        // an active emergency case...").
+        if (fieldErrors.isNotEmpty && errorCode == null) {
           message = fieldErrors.values.first.first;
         }
       }
@@ -139,6 +144,7 @@ class ApiClient {
       message,
       statusCode: response.statusCode,
       fieldErrors: fieldErrors,
+      errorCode: errorCode, // NEW
     );
   }
 }

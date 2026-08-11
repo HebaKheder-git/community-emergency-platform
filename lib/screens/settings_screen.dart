@@ -40,6 +40,10 @@ import 'reset_password_phone_screen.dart';
 import 'account_verification_intro_screen.dart';
 import 'login_screen.dart';
 import '../repositories/auth_repository.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../cubits/theme/theme_cubit.dart';
+import 'help_support_screen.dart';
+import 'terms_policies_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   // CHANGED — no more selectedNavIndex/onNavTap params. This screen used
@@ -69,8 +73,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _userEmail = '';
   final _tokenStorage = TokenStorage();
 
-  // ── App settings ───────────────────────────────────────────────────────────
-  bool _isDarkTheme = false;
+  // ── App settings ──────────────────────────────────────────────────────────
   String _selectedLanguage = 'English';
   final AuthRepository _authRepository = AuthRepository();
   List<String> _roles = [];
@@ -489,22 +492,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _SettingsTile(
                             icon: Icons.help_outline_rounded,
                             label: 'Help & Support',
-                            onTap: () {
-                              // TODO: navigate to HelpScreen
-                            },
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
+                            ),
                           ),
                           _SettingsTile(
                             icon: Icons.info_outline_rounded,
                             label: 'Terms and Policies',
-                            onTap: () {
-                              // TODO: navigate to TermsScreen
-                            },
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const TermsPoliciesScreen()),
+                            ),
                           ),
                           _SettingsTile(
                             icon: Icons.language_rounded,
                             label: 'Visit our Website',
-                            onTap: () {
-                              // TODO: launch URL
+                            onTap: () async {
+                              final Uri url = Uri.parse('https://genuine-rolypoly-3c6959.netlify.app');
+                              if (await canLaunchUrl(url)) {
+                                await launchUrl(
+                                  url,
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              }
                             },
                             showDivider: false,
                           ),
@@ -521,20 +532,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         items: [
                           _SettingsTile(
                             icon: Icons.dark_mode_outlined,
-                            label: 'Light theme/ Dark theme',
+                            label: 'Light theme / Dark theme',
+
                             trailing: Switch(
-                              value: _isDarkTheme,
-                              onChanged: (val) =>
-                                  setState(() => _isDarkTheme = val),
+                              value: context.watch<ThemeCubit>().state == ThemeMode.dark,
+
+                              onChanged: (val) {
+                                context.read<ThemeCubit>().toggleTheme(val);
+                              },
+
                               activeColor: Colors.white,
                               activeTrackColor: AppColors.primaryRed,
                               inactiveThumbColor: Colors.white,
                               inactiveTrackColor: AppColors.borderGrey,
-                              thumbColor:
-                                  WidgetStateProperty.all(Colors.white),
+
+                              thumbColor: WidgetStateProperty.all(Colors.white),
                             ),
-                            onTap: () =>
-                                setState(() => _isDarkTheme = !_isDarkTheme),
+
+                            onTap: () {
+                              final isDark =
+                                  context.read<ThemeCubit>().state == ThemeMode.dark;
+
+                              context.read<ThemeCubit>().toggleTheme(!isDark);
+                            },
                           ),
                           _SettingsTile(
                             icon: Icons.translate_rounded,

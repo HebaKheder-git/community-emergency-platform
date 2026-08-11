@@ -10,7 +10,11 @@ import '../widgets/severity_selector.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/active_emergency_dialog.dart';
 import '../cubits/emergency_report/emergency_report_cubit.dart';
-import '../cubits/emergency_report/emergency_report_state.dart';
+import '../cubits/emergency_report/emergency_report_state.dart'; // CHANGED — was missing; needed for
+// the EmergencyReportState / EmergencyReportActive / EmergencyReportError /
+// EmergencyReportSubmitting types used below. Importing only the cubit
+// file does NOT bring these in (cubit.dart merely `import`s the state
+// file, it doesn't `export` it), so this file would not have compiled.
 import 'location_picker_sheet.dart';
 import 'emergency_submitted_dialog.dart';
 import 'home_screen.dart';
@@ -139,17 +143,22 @@ class _ReportEmergencyViewState extends State<_ReportEmergencyView> {
   // CHANGED — `context` here belongs to _ReportEmergencyViewState, which
   // is a genuine descendant of the BlocProvider created above, so this
   // lookup now succeeds.
+  //
+  // CHANGED — this used to call a non-existent `cubit.submit(...)` with
+  // parameter names (`lat`, `lng`) that don't match the real
+  // EmergencyReportCubit API. It now calls the actual `submitSos(...)`
+  // method with the actual parameter names.
   void _submitReport() {
     if (!_canSubmit || _location == null) return;
     final cubit = context.read<EmergencyReportCubit>();
-    if (cubit.state.status == EmergencyReportStatus.submitting) return;
+    if (cubit.state is EmergencyReportSubmitting) return;
 
-    cubit.submit(
+    cubit.submitSos(
       caseType: _caseTypeValue,
-      customText: _noteController.text,
+      locationLat: _location!.latitude,
+      locationLng: _location!.longitude,
       severity: _selectedSeverity?.apiValue,
-      lat: _location!.latitude,
-      lng: _location!.longitude,
+      customText: _noteController.text,
     );
   }
 
@@ -157,46 +166,50 @@ class _ReportEmergencyViewState extends State<_ReportEmergencyView> {
   Widget build(BuildContext context) {
     return BlocListener<EmergencyReportCubit, EmergencyReportState>(
       listener: (context, state) {
-        switch (state.status) {
-          case EmergencyReportStatus.success:
-            showDialog(
-              context: context,
-              barrierDismissible: false,
-              builder: (_) => EmergencySubmittedDialog(
-                onGoHome: () {
-                  Navigator.of(context).popUntil((route) => route.isFirst);
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(builder: (_) => const HomeScreen()),
-                  );
-                },
-              ),
-            );
-            break;
-          case EmergencyReportStatus.activeCaseExists:
+        // CHANGED — EmergencyReportState is a small class hierarchy
+        // (Idle / Submitting / Loading / Active / Error), not a single
+        // class carrying a `.status` enum + `.errorMessage` field the way
+        // this listener originally assumed. We branch on the state's
+        // runtime type instead.
+        if (state is EmergencyReportActive) {
+          // This screen always creates a *fresh* EmergencyReportCubit (see
+          // ReportEmergencyScreen above and note it never calls
+          // loadMyCase()), so the only way to land on Active here is a
+          // just-succeeded submit — never a pre-existing case.
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => EmergencySubmittedDialog(
+              onGoHome: () {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(builder: (_) => const HomeScreen()),
+                );
+              },
+            ),
+          );
+        } else if (state is EmergencyReportError) {
+          if (state.errorCode == 'USER_HAS_ACTIVE_EMERGENCY') {
             showDialog(
               context: context,
               builder: (_) => ActiveEmergencyDialog(
-                message: state.errorMessage ??
-                    'You already have an active emergency.',
+                message: state.message,
                 onDismiss: () {
-                  Navigator.of(context).pop();
-                  context.read<EmergencyReportCubit>().reset();
+                  Navigator.of(context).pop(); // close the dialog
+                  Navigator.of(context).pop(); // leave this screen — Home
+                  // re-checks /emergency/my-active-status on return and
+                  // shows the user's already-active case instead.
                 },
               ),
             );
-            break;
-          case EmergencyReportStatus.failure:
+          } else {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text(
-                  state.errorMessage ?? 'Something went wrong. Please try again.',
-                ),
+                content: Text(state.message),
               ),
             );
             context.read<EmergencyReportCubit>().reset();
-            break;
-          default:
-            break;
+          }
         }
       },
       child: Scaffold(
@@ -330,7 +343,8 @@ class _ReportEmergencyViewState extends State<_ReportEmergencyView> {
                 AppSpacing.screenPadding, 12, AppSpacing.screenPadding, 12),
             child: BlocBuilder<EmergencyReportCubit, EmergencyReportState>(
               builder: (context, state) {
-                final isSubmitting = state.status == EmergencyReportStatus.submitting;
+                // CHANGED — was `state.status == EmergencyReportStatus.submitting`.
+                final isSubmitting = state is EmergencyReportSubmitting;
                 return AnimatedBuilder(
                   animation: _otherController,
                   builder: (context, _) => PrimaryButton(

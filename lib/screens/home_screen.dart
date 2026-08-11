@@ -17,9 +17,24 @@ import '../cubits/emergency_group/emergency_group_state.dart';
 import '../widgets/home_not_joined_group_content.dart';
 import '../core/chat_notification_listener.dart';
 import '../cubits/notification/notification_cubit.dart';
-import '../cubits/notification/notification_state.dart';
+import '../cubits/notification/notification_state.dart'; 
 import '../core/token_storage.dart';
 import '../widgets/notification_bell_icon.dart';
+import 'edit_profile_screen.dart';
+import '../cubits/profile/profile_cubit.dart';
+import '../cubits/profile/profile_state.dart';
+import '../models/profile.dart';
+// NEW — everything below this line supports the emergency status
+// button + the "you already have an active emergency" card that
+// replaces the SOS button.
+import '../cubits/emergency_status/emergency_status_cubit.dart';
+import '../cubits/emergency_status/emergency_status_state.dart';
+import '../cubits/emergency_report/emergency_report_cubit.dart';
+import '../cubits/emergency_report/emergency_report_state.dart';
+import '../models/emergency_active_status.dart';
+import '../widgets/active_emergency_card.dart';
+import 'emergency_dashboard_screen.dart';
+import 'emergency_case_detail_screen.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // HomeScreen — the persistent bottom-tab "shell" for the whole app.
@@ -43,6 +58,14 @@ import '../widgets/notification_bell_icon.dart';
 // _onNavTap. Every tab now stays mounted for the life of the app, so each
 // tab's own state (scroll position, filters, form state, etc.) survives
 // switching away and back, the same way it already did for Chat.
+//
+// NEW (this revision): the Home tab now gates the SOS button behind
+// `GET /emergency/my-active-status`. While the user has an active
+// emergency — whether they created it or joined it as a responder — the
+// SOS button is replaced by [ActiveEmergencyCard], and a new status
+// button sits next to the notification bell that opens the 4-tab
+// [EmergencyDashboardScreen] (My Reports / My Participations / Explore /
+// Received Requests).
 // ════════════════════════════════════════════════════════════════════════════
 
 class HomeScreen extends StatefulWidget {
@@ -69,6 +92,13 @@ class _HomeScreenState extends State<HomeScreen>
 
   final EmergencyGroupCubit _groupCubit = EmergencyGroupCubit();
   final NotificationCubit _notificationCubit = NotificationCubit();
+  late final ProfileCubit _profileCubit;
+  ProfileModel? _profile;
+
+  // NEW — decide whether the SOS button or the active-case card shows,
+  // and back the active-case card itself.
+  final EmergencyStatusCubit _statusCubit = EmergencyStatusCubit();
+  final EmergencyReportCubit _reportCubit = EmergencyReportCubit();
 
   // Pulse animation
   late AnimationController _pulseController;
@@ -79,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    _profileCubit = ProfileCubit()..loadProfile();
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
@@ -97,6 +128,9 @@ class _HomeScreenState extends State<HomeScreen>
     );
 
     _groupCubit.loadHomeGroup(); // checks GET /emergency/my-group
+    _refreshEmergencyStatus(); // NEW — checks GET /emergency/my-active-status
+    // (+ /emergency/my-case for the creator flow) before the SOS button
+    // is ever shown, per the Active State Lock rule.
 
     // Starts false since we open on the Home tab (index 0), not Chat.
     ChatNotificationListener.setChatScreenActive(_selectedNavIndex == 1);
@@ -117,10 +151,23 @@ class _HomeScreenState extends State<HomeScreen>
     _pulseController.dispose();
     _groupCubit.close();
     _notificationCubit.close();
+    _profileCubit.close();
+    _statusCubit.close(); // NEW
+    _reportCubit.close(); // NEW
     super.dispose();
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
+
+  /// NEW — re-checks whether the user has an active emergency. Call this
+  /// on open, and again any time the user could have changed their active
+  /// status elsewhere (returning from Report Emergency, the dashboard, or
+  /// a case detail screen).
+  void _refreshEmergencyStatus() {
+    _statusCubit.fetch();
+    _reportCubit.loadMyCase();
+  }
+
   void _onSosPressed() {
     setState(() => _isSosPressing = false);
     _pulseController.stop();
@@ -129,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen>
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const ReportEmergencyScreen()),
-    );
+    ).then((_) => _refreshEmergencyStatus()); // CHANGED — was a plain push
   }
 
   void _startPulse() {
@@ -146,6 +193,24 @@ class _HomeScreenState extends State<HomeScreen>
       context,
       MaterialPageRoute(builder: (_) => const HomeLocationGateScreen()),
     );
+  }
+
+  /// NEW — opens the case behind the user's active emergency, whichever
+  /// role they have in it, then refreshes status on return.
+  void _openActiveCaseDetails(int? emergencyId) {
+    if (emergencyId == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => EmergencyCaseDetailScreen(emergencyId: emergencyId)),
+    ).then((_) => _refreshEmergencyStatus());
+  }
+
+  /// NEW — opens the 4-tab emergency dashboard.
+  void _openEmergencyDashboard() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const EmergencyDashboardScreen()),
+    ).then((_) => _refreshEmergencyStatus());
   }
 
   /// Called when any bottom-nav item is tapped, AND (for index 0) from the
@@ -217,26 +282,64 @@ class _HomeScreenState extends State<HomeScreen>
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
                     child: Row(
                       children: [
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: AppColors.borderGrey,
-                              width: 1.5,
+                        GestureDetector(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const EditProfileScreen(),
+                              ),
+                            );
+                            _profileCubit.loadProfile();
+                          },
+                          child: Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.borderGrey,
+                                width: 1.5,
+                              ),
+                              color: const Color(0xFFEDEDED),
                             ),
-                          ),
-                          child: const CircleAvatar(
-                            backgroundColor: Color(0xFFEDEDED),
-                            child: Icon(
-                              Icons.person_outline,
-                              color: AppColors.textDark,
-                              size: 28,
-                            ),
-                          ),
+                          child: ClipOval(
+                          child: _profile?.avatarUrl != null &&
+                                  _profile!.avatarUrl!.isNotEmpty
+                              ? Image.network(
+                                  _profile!.avatarUrl!,
+                                  width: 56,
+                                  height: 56,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) {
+                                    return const Icon(
+                                      Icons.person_outline,
+                                      color: AppColors.textDark,
+                                      size: 28,
+                                    );
+                                  },
+                                )
+                              : const Icon(
+                                  Icons.person_outline,
+                                  color: AppColors.textDark,
+                                  size: 28,
+                                ),
+                          ),),
                         ),
                         const Spacer(),
+                        // NEW — emergency status button, next to the bell.
+                        BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
+                          bloc: _statusCubit,
+                          builder: (context, statusState) {
+                            final hasActive = statusState is EmergencyStatusLoaded &&
+                                statusState.status.hasActiveEmergency;
+                            return EmergencyStatusIconButton(
+                              hasActive: hasActive,
+                              onTap: _openEmergencyDashboard,
+                            );
+                          },
+                        ),
+                        const SizedBox(width: 10),
                         NotificationBellIcon(
                           onTap: () => Navigator.push(
                             context,
@@ -290,72 +393,61 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
 
-                  // ── SOS Button (center, with pulse) ──────────────────────
+                  // ── SOS Button (center, with pulse) — OR the active-case
+                  // card, per the Active State Lock rule. ──────────────────
                   Expanded(
                     child: Center(
-                      child: GestureDetector(
-                        onTapDown: (_) => _startPulse(),
-                        onTapUp: (_) {
-                          _stopPulse();
-                          _onSosPressed();
-                        },
-                        onTapCancel: _stopPulse,
-                        child: AnimatedBuilder(
-                          animation: _pulseAnim,
-                          builder: (context, child) {
-                            return Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                if (_isSosPressing)
-                                  _PulseRing(
-                                    scale: _pulseAnim.value * 1.15,
-                                    opacity: (1 - _pulseController.value) * 0.12,
-                                    size: 230,
-                                  ),
-                                if (_isSosPressing)
-                                  _PulseRing(
-                                    scale: _pulseAnim.value * 1.08,
-                                    opacity: (1 - _pulseController.value) * 0.18,
-                                    size: 230,
-                                  ),
-                                if (_isSosPressing)
-                                  _PulseRing(
-                                    scale: _pulseAnim.value,
-                                    opacity: (1 - _pulseController.value) * 0.28,
-                                    size: 230,
-                                  ),
-                                Container(
-                                  width: 230,
-                                  height: 230,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: AppColors.primaryRed,
-                                    boxShadow: _isSosPressing
-                                        ? [
-                                            BoxShadow(
-                                              color: AppColors.primaryRed
-                                                  .withOpacity(0.35),
-                                              blurRadius: 24,
-                                              spreadRadius: 8,
-                                            )
-                                          ]
-                                        : [],
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: const Text(
-                                    'SOS',
-                                    style: TextStyle(
-                                      fontSize: 44,
-                                      fontWeight: FontWeight.w900,
-                                      color: Colors.white,
-                                      letterSpacing: 4,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                      // CHANGED — wraps the old SOS button in a BlocBuilder
+                      // that decides, based on /emergency/my-active-status,
+                      // whether to show the SOS button at all.
+                      child: BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
+                        bloc: _statusCubit,
+                        builder: (context, statusState) {
+                          if (statusState is EmergencyStatusInitial ||
+                              statusState is EmergencyStatusLoading) {
+                            return const SizedBox(
+                              width: 230,
+                              height: 230,
+                              child: Center(child: CircularProgressIndicator()),
                             );
-                          },
-                        ),
+                          }
+
+                          final activeStatus =
+                              statusState is EmergencyStatusLoaded ? statusState.status : null;
+                          final hasActive = activeStatus?.hasActiveEmergency ?? false;
+
+                          if (!hasActive) {
+                            return _buildSosButton();
+                          }
+
+                          if (activeStatus!.activeRole == ActiveRole.creator) {
+                            return BlocBuilder<EmergencyReportCubit, EmergencyReportState>(
+                              bloc: _reportCubit,
+                              builder: (context, reportState) {
+                                return ActiveEmergencyCard(
+                                  caseDetail:
+                                      reportState is EmergencyReportActive ? reportState.myCase : null,
+                                  isCreator: true,
+                                  isLoading: reportState is EmergencyReportLoading,
+                                  isRetrying:
+                                      reportState is EmergencyReportActive ? reportState.isRetrying : false,
+                                  onRetry: () => _reportCubit.retry(),
+                                  onViewDetails: () => _openActiveCaseDetails(activeStatus.activeEmergencyId),
+                                );
+                              },
+                            );
+                          }
+
+                          // Participant flow — no "my-case" style endpoint
+                          // for a case the user only joined, so this card
+                          // stays lightweight and defers full details to
+                          // the case detail screen.
+                          return ActiveEmergencyCard(
+                            caseDetail: null,
+                            isCreator: false,
+                            onViewDetails: () => _openActiveCaseDetails(activeStatus.activeEmergencyId),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -410,6 +502,76 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// NEW — the pre-existing SOS button block, pulled out into its own
+  /// method so it can be conditionally swapped for [ActiveEmergencyCard].
+  /// The contents here are byte-for-byte what used to be inline.
+  Widget _buildSosButton() {
+    return GestureDetector(
+      onTapDown: (_) => _startPulse(),
+      onTapUp: (_) {
+        _stopPulse();
+        _onSosPressed();
+      },
+      onTapCancel: _stopPulse,
+      child: AnimatedBuilder(
+        animation: _pulseAnim,
+        builder: (context, child) {
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              if (_isSosPressing)
+                _PulseRing(
+                  scale: _pulseAnim.value * 1.15,
+                  opacity: (1 - _pulseController.value) * 0.12,
+                  size: 230,
+                ),
+              if (_isSosPressing)
+                _PulseRing(
+                  scale: _pulseAnim.value * 1.08,
+                  opacity: (1 - _pulseController.value) * 0.18,
+                  size: 230,
+                ),
+              if (_isSosPressing)
+                _PulseRing(
+                  scale: _pulseAnim.value,
+                  opacity: (1 - _pulseController.value) * 0.28,
+                  size: 230,
+                ),
+              Container(
+                width: 230,
+                height: 230,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.primaryRed,
+                  boxShadow: _isSosPressing
+                      ? [
+                          BoxShadow(
+                            color: AppColors.primaryRed
+                                .withOpacity(0.35),
+                            blurRadius: 24,
+                            spreadRadius: 8,
+                          )
+                        ]
+                      : [],
+                ),
+                alignment: Alignment.center,
+                child: const Text(
+                  'SOS',
+                  style: TextStyle(
+                    fontSize: 44,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    letterSpacing: 4,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
@@ -417,46 +579,73 @@ class _HomeScreenState extends State<HomeScreen>
       providers: [
         BlocProvider.value(value: _groupCubit),
         BlocProvider.value(value: _notificationCubit),
+        BlocProvider.value(value: _profileCubit),
+        BlocProvider.value(value: _statusCubit), // NEW
+        BlocProvider.value(value: _reportCubit), // NEW
       ],
-      child: PopScope<Object?>(
-        // Only let the system back button fully exit/pop this screen while
-        // on the Home tab. On any other tab, intercept it and go back to
-        // Home first instead — this is also what makes leaving the Chat
-        // tab via the phone's back button correctly clear the
-        // notification-suppression flag now, since it routes through the
-        // exact same _onNavTap(0) as tapping "Home" in the nav bar does.
-        canPop: _selectedNavIndex == 0,
-        onPopInvokedWithResult: (didPop, result) {
-          if (didPop) return;
-          _onNavTap(0);
+      child: BlocListener<ProfileCubit, ProfileState>(
+        bloc: _profileCubit,
+        listener: (context, state) {
+          if (state.profile != null && mounted) {
+            setState(() {
+              _profile = state.profile;
+            });
+          }
         },
-        child: Scaffold(
-          backgroundColor: const Color(0xFFF0F0F0),
-          // CHANGED — all five tabs are now permanently-mounted children
-          // of one IndexedStack instead of separate pushed routes.
-          // IndexedStack keeps every tab alive (just not painted when not
-          // selected), which is what makes ChatCubit's websocket
-          // subscription/scroll position/loaded messages survive
-          // switching away and back — and now does the same for
-          // Marketplaces' and Service providers' filters/scroll position
-          // and any in-progress state on Settings.
-          body: IndexedStack(
-            index: _selectedNavIndex,
-            children: [
-              _buildHomeTab(),
-              const CommunityChatScreen(),
-              const MarketplacesScreen(),
-              const ServiceProvidersScreen(),
-              const SettingsScreen(),
-            ],
-          ),
-          bottomNavigationBar: SoteriaBottomNav(
-            selectedIndex: _selectedNavIndex,
-            onTap: _onNavTap,
-            chatHasUnread: _chatHasUnread,
+      child: BlocListener<EmergencyReportCubit, EmergencyReportState>(
+        // NEW — surfaces retry failures (e.g. re-ping limit reached, or
+        // the case got closed elsewhere) as a toast, and re-syncs the
+        // active-status check so a closed-elsewhere case doesn't leave a
+        // stale card on screen.
+        bloc: _reportCubit,
+        listener: (context, state) {
+          if (state is EmergencyReportError) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(state.message)),
+            );
+            _statusCubit.fetch();
+          }
+        },
+        child: PopScope<Object?>(
+          // Only let the system back button fully exit/pop this screen while
+          // on the Home tab. On any other tab, intercept it and go back to
+          // Home first instead — this is also what makes leaving the Chat
+          // tab via the phone's back button correctly clear the
+          // notification-suppression flag now, since it routes through the
+          // exact same _onNavTap(0) as tapping "Home" in the nav bar does.
+          canPop: _selectedNavIndex == 0,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            _onNavTap(0);
+          },
+          child: Scaffold(
+            backgroundColor: const Color(0xFFF0F0F0),
+            // CHANGED — all five tabs are now permanently-mounted children
+            // of one IndexedStack instead of separate pushed routes.
+            // IndexedStack keeps every tab alive (just not painted when not
+            // selected), which is what makes ChatCubit's websocket
+            // subscription/scroll position/loaded messages survive
+            // switching away and back — and now does the same for
+            // Marketplaces' and Service providers' filters/scroll position
+            // and any in-progress state on Settings.
+            body: IndexedStack(
+              index: _selectedNavIndex,
+              children: [
+                _buildHomeTab(),
+                const CommunityChatScreen(),
+                const MarketplacesScreen(),
+                const ServiceProvidersScreen(),
+                const SettingsScreen(),
+              ],
+            ),
+            bottomNavigationBar: SoteriaBottomNav(
+              selectedIndex: _selectedNavIndex,
+              onTap: _onNavTap,
+              chatHasUnread: _chatHasUnread,
+            ),
           ),
         ),
-      ),
+      ),)
     );
   }
 }

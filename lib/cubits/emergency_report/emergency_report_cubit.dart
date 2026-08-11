@@ -3,42 +3,85 @@ import '../../core/api_exception.dart';
 import '../../repositories/emergency_repository.dart';
 import 'emergency_report_state.dart';
 
+/// Handles the reporter's own SOS lifecycle: submit → view active case →
+/// retry (re-ping the group) → resolve.
+///
+/// You already have `submitSos` wired up and working — keep your existing
+/// implementation of that method and just add `loadMyCase`, `retry`, and
+/// `resolve` below to your current cubit (merge state classes accordingly).
 class EmergencyReportCubit extends Cubit<EmergencyReportState> {
   EmergencyReportCubit({EmergencyRepository? repository})
       : _repository = repository ?? EmergencyRepository(),
-        super(const EmergencyReportState.initial());
+        super(const EmergencyReportIdle());
 
   final EmergencyRepository _repository;
 
-  Future<void> submit({
-    required String caseType,
-    String? customText,
-    String? severity,
-    required double lat,
-    required double lng,
-  }) async {
-    emit(const EmergencyReportState.submitting());
+  /// Call on screen open to restore an already-active case (e.g. the app
+  /// was killed mid-emergency, or the user re-opens the report screen).
+  Future<void> loadMyCase() async {
+    emit(const EmergencyReportLoading());
     try {
-      final result = await _repository.sendSos(
-        caseType: caseType,
-        customText: customText,
-        severity: severity,
-        lat: lat,
-        lng: lng,
-      );
-      emit(EmergencyReportState.success(result));
+      final myCase = await _repository.getMyCase();
+      emit(myCase == null ? const EmergencyReportIdle() : EmergencyReportActive(myCase));
     } on ApiException catch (e) {
-      if (e.statusCode == 422) {
-        emit(EmergencyReportState.activeCaseExists(e.message));
-      } else {
-        emit(EmergencyReportState.failure(e.message));
-      }
-    } catch (_) {
-      emit(const EmergencyReportState.failure('Something went wrong. Please try again.'));
+      emit(EmergencyReportError(e.message, errorCode: e.errorCode));
     }
   }
 
-  /// Reset back to initial after the user dismisses an error, so the
-  /// Submit button becomes tappable again without a stale error state.
-  void reset() => emit(const EmergencyReportState.initial());
+  Future<void> submitSos({
+    required String caseType,
+    required double locationLat,
+    required double locationLng,
+    String? severity,
+    String? customText,
+  }) async {
+    emit(const EmergencyReportSubmitting());
+    try {
+      final myCase = await _repository.submitSos(
+        caseType: caseType,
+        locationLat: locationLat,
+        locationLng: locationLng,
+        severity: severity,
+        customText: customText,
+      );
+      emit(EmergencyReportActive(myCase));
+    } on ApiException catch (e) {
+      // USER_HAS_ACTIVE_EMERGENCY lands here with e.errorCode set — show
+      // Yosef's message and route the user to their existing case instead
+      // of letting them retry blindly.
+      emit(EmergencyReportError(e.message, errorCode: e.errorCode));
+    }
+  }
+
+  Future<void> retry() async {
+    final current = state;
+    if (current is! EmergencyReportActive) return;
+    emit(current.copyWith(isRetrying: true));
+    try {
+      final updated = await _repository.retryMyCase();
+      emit(current.copyWith(
+        myCase: current.myCase.copyWith(retryCount: updated.retryCount, status: updated.status),
+        isRetrying: false,
+      ));
+    } on ApiException catch (e) {
+      // EMERGENCY_RETRY_LIMIT_REACHED / EMERGENCY_ALREADY_CLOSED /
+      // NO_ACTIVE_EMERGENCY all land here via e.errorCode.
+      emit(EmergencyReportError(e.message, errorCode: e.errorCode, myCase: current.myCase));
+    }
+  }
+
+  Future<void> resolve() async {
+    final current = state;
+    if (current is! EmergencyReportActive) return;
+    emit(current.copyWith(isResolving: true));
+    try {
+      await _repository.resolveMyCase();
+      emit(const EmergencyReportIdle());
+    } on ApiException catch (e) {
+      // NO_ACTIVE_EMERGENCY, most likely (double-tap race).
+      emit(EmergencyReportError(e.message, errorCode: e.errorCode, myCase: current.myCase));
+    }
+  }
+
+  void reset() => emit(const EmergencyReportIdle());
 }

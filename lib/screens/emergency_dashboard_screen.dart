@@ -1,0 +1,417 @@
+// lib/screens/emergency_dashboard_screen.dart
+//
+// NEW — the emergency status button next to the Home screen's
+// notification bell opens this. Four tabs, keyed off the signed-in user
+// (the backend infers the user from the bearer token, so there's no
+// user_id plumbing needed on the client):
+//
+//   1. My Reports        — EmergencyListCubit(source: myReports)
+//   2. My Participations  — EmergencyListCubit(source: myParticipations)
+//   3. Explore            — EmergencyListCubit(source: explore)
+//   4. Received Requests  — RescueRequestsCubit (accept / reject inline)
+//
+// Tabs 1–3 share the exact same list shape (pagination + status filter
+// chips), so they're all driven by the one private _EmergencyListView
+// below, just pointed at a different EmergencyListCubit instance.
+//
+// NOTE on Bloc scoping: each tab gets its OWN BlocProvider wrapping just
+// that tab's subtree (rather than one MultiBlocProvider up top with three
+// same-type EmergencyListCubits side by side) — with three providers of
+// the same type as siblings, `context.read<EmergencyListCubit>()` inside
+// a tab can't tell which one it's supposed to talk to. Scoping each
+// provider to its own tab's subtree makes the lookup unambiguous.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../theme/app_theme.dart';
+import '../cubits/emergency_list/emergency_list_cubit.dart';
+import '../cubits/emergency_list/emergency_list_state.dart';
+import '../cubits/rescue_requests/rescue_requests_cubit.dart';
+import '../cubits/rescue_requests/rescue_requests_state.dart';
+import '../widgets/emergency_case_tile.dart';
+import '../widgets/emergency_status_widgets.dart';
+import 'emergency_case_detail_screen.dart';
+
+class EmergencyDashboardScreen extends StatelessWidget {
+  const EmergencyDashboardScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF0F0F0),
+        appBar: AppBar(
+          backgroundColor: AppColors.background,
+          elevation: 0,
+          foregroundColor: AppColors.textDark,
+          title: const Text(
+            'Emergency Status',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: AppColors.textDark),
+          ),
+          bottom: const TabBar(
+            isScrollable: true,
+            labelColor: AppColors.primaryRed,
+            unselectedLabelColor: AppColors.textGrey,
+            indicatorColor: AppColors.primaryRed,
+            labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            tabs: [
+              Tab(text: 'My Reports'),
+              Tab(text: 'My Participations'),
+              Tab(text: 'Explore'),
+              Tab(text: 'Received Requests'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            BlocProvider(
+              create: (_) => EmergencyListCubit(source: EmergencyListSource.myReports)..load(),
+              child: const _EmergencyListView(),
+            ),
+            BlocProvider(
+              create: (_) => EmergencyListCubit(source: EmergencyListSource.myParticipations)..load(),
+              child: const _EmergencyListView(),
+            ),
+            BlocProvider(
+              create: (_) => EmergencyListCubit(source: EmergencyListSource.explore)..load(),
+              child: const _EmergencyListView(),
+            ),
+            BlocProvider(
+              create: (_) => RescueRequestsCubit()..load(),
+              child: const _ReceivedRequestsView(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// My Reports / My Participations / Explore — shared list + status chips.
+// ════════════════════════════════════════════════════════════════════════
+
+class _EmergencyListView extends StatefulWidget {
+  const _EmergencyListView();
+
+  @override
+  State<_EmergencyListView> createState() => _EmergencyListViewState();
+}
+
+class _EmergencyListViewState extends State<_EmergencyListView> {
+  final _scrollController = ScrollController();
+  EmergencyStatusFilter _filter = EmergencyStatusFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+      context.read<EmergencyListCubit>().loadMore();
+    }
+  }
+
+  void _openDetail(int emergencyId) {
+    final cubit = context.read<EmergencyListCubit>();
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => EmergencyCaseDetailScreen(emergencyId: emergencyId)),
+    ).then((_) => cubit.refresh());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+          child: EmergencyFilterChips(
+            selected: _filter,
+            onChanged: (f) {
+              setState(() => _filter = f);
+              context.read<EmergencyListCubit>().changeFilter(f);
+            },
+          ),
+        ),
+        Expanded(
+          child: BlocBuilder<EmergencyListCubit, EmergencyListState>(
+            builder: (context, state) {
+              if (state is EmergencyListLoading || state is EmergencyListInitial) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (state is EmergencyListError) {
+                return _ErrorRetry(
+                  message: state.message,
+                  onRetry: () => context.read<EmergencyListCubit>().load(filter: _filter),
+                );
+              }
+              final loaded = state as EmergencyListLoaded;
+              if (loaded.items.isEmpty) {
+                return const _EmptyState(message: 'Nothing to show here yet.');
+              }
+              return RefreshIndicator(
+                onRefresh: () => context.read<EmergencyListCubit>().refresh(),
+                child: ListView.separated(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  itemCount: loaded.items.length + (loaded.meta.hasMore ? 1 : 0),
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    if (index >= loaded.items.length) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                      );
+                    }
+                    final case_ = loaded.items[index];
+                    return EmergencyCaseTile(
+                      caseData: case_,
+                      onTap: () => _openDetail(case_.id),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// Received Requests — RescueRequestsCubit, with inline Accept/Reject.
+// ════════════════════════════════════════════════════════════════════════
+
+class _ReceivedRequestsView extends StatefulWidget {
+  const _ReceivedRequestsView();
+
+  @override
+  State<_ReceivedRequestsView> createState() => _ReceivedRequestsViewState();
+}
+
+class _ReceivedRequestsViewState extends State<_ReceivedRequestsView> {
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(() {
+      if (!_scrollController.hasClients) return;
+      if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+        context.read<RescueRequestsCubit>().loadMore();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<RescueRequestsCubit, RescueRequestsState>(
+      listenWhen: (prev, curr) => curr is RescueRequestActionError,
+      listener: (context, state) {
+        if (state is RescueRequestActionError) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(state.message)));
+        }
+      },
+      child: BlocBuilder<RescueRequestsCubit, RescueRequestsState>(
+        builder: (context, state) {
+          // RescueRequestActionError is a transient state that's always
+          // immediately followed by `previous` again (see the cubit), so
+          // treat it the same as its wrapped list for rendering purposes.
+          final effective = state is RescueRequestActionError ? state.previous : state;
+
+          if (effective is RescueRequestsLoading || effective is RescueRequestsInitial) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (effective is RescueRequestsError) {
+            return _ErrorRetry(
+              message: effective.message,
+              onRetry: () => context.read<RescueRequestsCubit>().load(),
+            );
+          }
+
+          final loaded = effective as RescueRequestsLoaded;
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Pending'),
+                      selected: loaded.pendingOnly,
+                      onSelected: (_) => context.read<RescueRequestsCubit>().load(pendingOnly: true),
+                      selectedColor: AppColors.primaryRed,
+                      labelStyle: TextStyle(
+                        color: loaded.pendingOnly ? Colors.white : AppColors.textDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('All'),
+                      selected: !loaded.pendingOnly,
+                      onSelected: (_) => context.read<RescueRequestsCubit>().load(pendingOnly: false),
+                      selectedColor: AppColors.primaryRed,
+                      labelStyle: TextStyle(
+                        color: !loaded.pendingOnly ? Colors.white : AppColors.textDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (loaded.items.isEmpty)
+                const Expanded(child: _EmptyState(message: 'No requests right now.'))
+              else
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () => context.read<RescueRequestsCubit>().refresh(),
+                    child: ListView.separated(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      itemCount: loaded.items.length + (loaded.meta.hasMore ? 1 : 0),
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        if (index >= loaded.items.length) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                          );
+                        }
+                        final case_ = loaded.items[index];
+                        final isResponding = loaded.respondingId == case_.id;
+                        final notification = case_.notification;
+                        return EmergencyCaseTile(
+                          caseData: case_,
+                          onTap: () {
+                            final cubit = context.read<RescueRequestsCubit>();
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => EmergencyCaseDetailScreen(
+                                  emergencyId: case_.id,
+                                  markAsRead: true, // uses the rescue-requests
+                                  // detail endpoint so opening it marks the
+                                  // notification read, per Yosef's note.
+                                ),
+                              ),
+                            ).then((_) => cubit.refresh());
+                          },
+                          trailing: isResponding
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : (notification?.isResponded ?? false)
+                                  ? _ResponseTag(response: notification!.response)
+                                  : Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(Icons.close, color: Colors.redAccent),
+                                          onPressed: () => context.read<RescueRequestsCubit>().reject(case_.id),
+                                        ),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(Icons.check_circle, color: Colors.green),
+                                          onPressed: () => context.read<RescueRequestsCubit>().accept(case_.id),
+                                        ),
+                                      ],
+                                    ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ResponseTag extends StatelessWidget {
+  final String? response; // 'accepted' | 'rejected'
+  const _ResponseTag({required this.response});
+
+  @override
+  Widget build(BuildContext context) {
+    final accepted = response == 'accepted';
+    final color = accepted ? Colors.green : Colors.redAccent;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(30)),
+      child: Text(
+        accepted ? 'Accepted' : 'Rejected',
+        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+      ),
+    );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// Shared small states.
+// ════════════════════════════════════════════════════════════════════════
+
+class _EmptyState extends StatelessWidget {
+  final String message;
+  const _EmptyState({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.textGrey, fontSize: 14),
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorRetry extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorRetry({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textGrey)),
+            const SizedBox(height: 12),
+            TextButton(onPressed: onRetry, child: const Text('Retry')),
+          ],
+        ),
+      ),
+    );
+  }
+}

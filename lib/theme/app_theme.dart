@@ -70,10 +70,41 @@ class AppSpacing {
 }
 
 /// Wraps MaterialApp theme data — plug this into your root MaterialApp.
-final ThemeData appTheme = ThemeData(
+final ThemeData lightTheme = ThemeData(
+  brightness: Brightness.light,
   primaryColor: AppColors.primaryRed,
-  scaffoldBackgroundColor: AppColors.background,
-  fontFamily: 'Poppins', // swap for whatever font your Figma uses
+  scaffoldBackgroundColor: Colors.white,
+  fontFamily: 'Poppins',
   useMaterial3: true,
-  colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primaryRed),
+
+  colorScheme: const ColorScheme.light(
+    primary: AppColors.primaryRed,
+    surface: Colors.white,
+    onSurface: Color(0xFF1A1A1A),
+  ),
+
+  inputDecorationTheme: const InputDecorationTheme(
+    filled: true,
+    fillColor: Colors.white,
+  ),
+);
+
+final ThemeData darkTheme = ThemeData(
+  brightness: Brightness.dark,
+  primaryColor: AppColors.primaryRed,
+  fontFamily: 'Poppins',
+  useMaterial3: true,
+
+  colorScheme: const ColorScheme.dark(
+    primary: AppColors.primaryRed,
+    surface: Color(0xFF121212),
+    onSurface: Colors.white,
+  ),
+
+  scaffoldBackgroundColor: Color(0xFF121212),
+
+  inputDecorationTheme: const InputDecorationTheme(
+    filled: true,
+    fillColor: Color(0xFF1E1E1E),
+  ),
 );
