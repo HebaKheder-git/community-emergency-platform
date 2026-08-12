@@ -39,6 +39,7 @@ class EmergencyDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 4,
+      initialIndex: 3, // NEW — opens on Received Requests by default.
       child: Scaffold(
         backgroundColor: const Color(0xFFF0F0F0),
         appBar: AppBar(
@@ -261,26 +262,16 @@ class _ReceivedRequestsViewState extends State<_ReceivedRequestsView> {
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
                 child: Row(
                   children: [
-                    ChoiceChip(
-                      label: const Text('Pending'),
+                    EmergencyUnderlineChip(
+                      label: 'Pending',
                       selected: loaded.pendingOnly,
-                      onSelected: (_) => context.read<RescueRequestsCubit>().load(pendingOnly: true),
-                      selectedColor: AppColors.primaryRed,
-                      labelStyle: TextStyle(
-                        color: loaded.pendingOnly ? Colors.white : AppColors.textDark,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      onTap: () => context.read<RescueRequestsCubit>().load(pendingOnly: true),
                     ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('All'),
+                    const SizedBox(width: 20),
+                    EmergencyUnderlineChip(
+                      label: 'All',
                       selected: !loaded.pendingOnly,
-                      onSelected: (_) => context.read<RescueRequestsCubit>().load(pendingOnly: false),
-                      selectedColor: AppColors.primaryRed,
-                      labelStyle: TextStyle(
-                        color: !loaded.pendingOnly ? Colors.white : AppColors.textDark,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      onTap: () => context.read<RescueRequestsCubit>().load(pendingOnly: false),
                     ),
                   ],
                 ),
@@ -330,20 +321,57 @@ class _ReceivedRequestsViewState extends State<_ReceivedRequestsView> {
                                 )
                               : (notification?.isResponded ?? false)
                                   ? _ResponseTag(response: notification!.response)
-                                  : Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          icon: const Icon(Icons.close, color: Colors.redAccent),
-                                          onPressed: () => context.read<RescueRequestsCubit>().reject(case_.id),
-                                        ),
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          icon: const Icon(Icons.check_circle, color: Colors.green),
-                                          onPressed: () => context.read<RescueRequestsCubit>().accept(case_.id),
-                                        ),
-                                      ],
+                                  // CHANGED — was two small circular
+                                  // IconButtons side by side, which read as
+                                  // fairly low-key for the primary action on
+                                  // this tab. Now a stacked pair: a solid
+                                  // green Accept on top, a red-outlined
+                                  // Reject below.
+                                  : SizedBox(
+                                      width: 96,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          SizedBox(
+                                            width: double.infinity,
+                                            height: 32,
+                                            child: ElevatedButton(
+                                              onPressed: () =>
+                                                  context.read<RescueRequestsCubit>().accept(case_.id),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: const Color(0xFF27AE60),
+                                                foregroundColor: Colors.white,
+                                                elevation: 0,
+                                                padding: EdgeInsets.zero,
+                                                shape: RoundedRectangleBorder(
+                                                    borderRadius: BorderRadius.circular(9)),
+                                                textStyle: const TextStyle(
+                                                    fontSize: 12, fontWeight: FontWeight.w700),
+                                              ),
+                                              child: const Text('Accept'),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            height: 32,
+                                            child: OutlinedButton(
+                                              onPressed: () =>
+                                                  context.read<RescueRequestsCubit>().reject(case_.id),
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor: Colors.redAccent,
+                                                side: const BorderSide(color: Colors.redAccent, width: 1.3),
+                                                padding: EdgeInsets.zero,
+                                                shape: RoundedRectangleBorder(
+                                                    borderRadius: BorderRadius.circular(9)),
+                                                textStyle: const TextStyle(
+                                                    fontSize: 12, fontWeight: FontWeight.w700),
+                                              ),
+                                              child: const Text('Reject'),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                         );
                       },

@@ -10,12 +10,19 @@ import '../theme/app_theme.dart';
 import '../cubits/emergency_list/emergency_list_state.dart';
 
 /// Maps a raw backend `status` string to a display color.
+///
+/// CHANGED (revision 3) — `new` and `in_progress` swapped colors. `new`
+/// (just reported, most urgent, nobody's on it yet) now gets the warm
+/// amber/orange tone; `in_progress` (someone's actively handling it) gets
+/// the blue that used to sit on `new`, matching the common "blue = active
+/// work under way" convention (e.g. Jira-style boards). Blue read as a
+/// neutral "info" color for the most urgent state, which didn't fit.
 Color emergencyStatusColor(String status) {
   switch (status) {
     case 'new':
-      return const Color(0xFF2F80ED); // blue
+      return const Color(0xFFF2994A); // amber/orange — urgent, unclaimed
     case 'in_progress':
-      return const Color(0xFFF2994A); // orange
+      return const Color(0xFF2F80ED); // blue — actively being handled
     case 'completed_quota':
       return const Color(0xFF9B51E0); // purple
     case 'resolved':
@@ -84,6 +91,50 @@ class EmergencyStatusBadge extends StatelessWidget {
   }
 }
 
+/// NEW — a single grey-text-with-underline chip, turning
+/// `AppColors.primaryRed` (text + underline) when selected. This is the
+/// building block for [EmergencyFilterChips] below, and is also used
+/// directly for two-option toggles like Received Requests' Pending/All,
+/// so every secondary filter in the app looks the same.
+class EmergencyUnderlineChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const EmergencyUnderlineChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? AppColors.primaryRed : AppColors.textGrey;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(height: 2, width: double.infinity, color: color.withOpacity(selected ? 1 : 0.4)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Horizontal row of status filter chips backed directly by
 /// [EmergencyStatusFilter] (All / New / In Progress / Capacity Reached /
 /// Finished) — the same enum `EmergencyListCubit` already expects.
@@ -92,7 +143,9 @@ class EmergencyStatusBadge extends StatelessWidget {
 /// background + border). That read as heavier than a secondary filter
 /// row needs to be, so this is now plain text with a thin underline —
 /// grey by default, `AppColors.primaryRed` for both text and underline
-/// when selected.
+/// when selected. (Revision 3: the per-chip visual moved out into
+/// [EmergencyUnderlineChip] so the Received Requests Pending/All toggle
+/// can reuse the exact same look.)
 class EmergencyFilterChips extends StatelessWidget {
   final EmergencyStatusFilter selected;
   final ValueChanged<EmergencyStatusFilter> onChanged;
@@ -109,28 +162,10 @@ class EmergencyFilterChips extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 20),
         itemBuilder: (context, index) {
           final filter = EmergencyStatusFilter.values[index];
-          final isSelected = filter == selected;
-          final color = isSelected ? AppColors.primaryRed : AppColors.textGrey;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          return EmergencyUnderlineChip(
+            label: filter.label,
+            selected: filter == selected,
             onTap: () => onChanged(filter),
-            child: IntrinsicWidth(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    filter.label,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                      color: color,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(height: 2, width: double.infinity, color: color.withOpacity(isSelected ? 1 : 0.4)),
-                ],
-              ),
-            ),
           );
         },
       ),

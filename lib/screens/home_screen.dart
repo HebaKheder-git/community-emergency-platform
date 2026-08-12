@@ -370,28 +370,39 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
 
                   // ── Instruction text ─────────────────────────────────────
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
-                    child: RichText(
-                      text: const TextSpan(
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: AppColors.textGrey,
-                          height: 1.6,
-                        ),
-                        children: [
-                          TextSpan(text: 'Help is just a click away!\nClick '),
-                          TextSpan(
-                            text: 'SOS button',
+                  BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
+                    bloc: _statusCubit,
+                    builder: (context, statusState) {
+                      final hasActive = statusState is EmergencyStatusLoaded && statusState.status.hasActiveEmergency;
+                      if (hasActive) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
+                        child: RichText( 
+                          text: const TextSpan(
                             style: TextStyle(
-                              color: AppColors.primaryRed,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 15, 
+                              color: AppColors.textGrey, 
+                              height: 1.6
                             ),
+                            children: [
+                              TextSpan(
+                                text: 'Help is just a click away!\nClick '
+                              ),
+                              TextSpan(
+                                text: 'SOS button', 
+                                style: TextStyle(
+                                  color: AppColors.primaryRed, 
+                                  fontWeight: FontWeight.w700
+                                )
+                              ),
+                              TextSpan(
+                                text: ' to call the help.'
+                              ),
+                            ],
                           ),
-                          TextSpan(text: ' to call the help.'),
-                        ],
-                      ),
-                    ),
+                        ),
+                      );
+                    },
                   ),
 
                   // ── SOS Button (center, with pulse) — OR the active-case
@@ -427,6 +438,7 @@ class _HomeScreenState extends State<HomeScreen>
                               builder: (context, reportState) {
                                 final myCase = reportState is EmergencyReportActive ? reportState.myCase : null;
                                 final canRetry = myCase != null && EmergencyActionRules.canRetry(myCase);
+                                final isLastAttempt = myCase != null && EmergencyActionRules.isLastRetryAttempt(myCase);   // NEW
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 20),
                                   child: ActiveEmergencyCard(
@@ -435,6 +447,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     isLoading: reportState is EmergencyReportLoading,
                                     isRetrying: reportState is EmergencyReportActive ? reportState.isRetrying : false,
                                     onRetry: canRetry ? () => _reportCubit.retry() : null,   // null once the limit's hit
+                                    isLastAttempt: isLastAttempt,   // NEW
                                     onViewDetails: () => _openActiveCaseDetails(activeStatus.activeEmergencyId),
                                   ),
                                 );
@@ -460,45 +473,52 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
 
                   // ── Available for emergency alert toggle ─────────────────
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 16,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Available for emergency alert',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textDark,
+                  BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
+                    bloc: _statusCubit,
+                    builder: (context, statusState) {
+                      final hasActive = statusState is EmergencyStatusLoaded && statusState.status.hasActiveEmergency;
+                      if (hasActive) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 16,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Available for emergency alert',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textDark,
+                                  ),
+                                ),
                               ),
-                            ),
+                              Transform.scale(
+                                scale: 1.1,
+                                child: Switch(
+                                  value: _availableForAlert,
+                                  onChanged: (val) =>
+                                      setState(() => _availableForAlert = val),
+                                  activeColor: Colors.white,
+                                  activeTrackColor: AppColors.primaryRed,
+                                  inactiveThumbColor: Colors.white,
+                                  inactiveTrackColor: AppColors.borderGrey,
+                                  thumbColor: WidgetStateProperty.all(Colors.white),
+                                ),
+                              ),
+                            ],
                           ),
-                          Transform.scale(
-                            scale: 1.1,
-                            child: Switch(
-                              value: _availableForAlert,
-                              onChanged: (val) =>
-                                  setState(() => _availableForAlert = val),
-                              activeColor: Colors.white,
-                              activeTrackColor: AppColors.primaryRed,
-                              inactiveThumbColor: Colors.white,
-                              inactiveTrackColor: AppColors.borderGrey,
-                              thumbColor: WidgetStateProperty.all(Colors.white),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),

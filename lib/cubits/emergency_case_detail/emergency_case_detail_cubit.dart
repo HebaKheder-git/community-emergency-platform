@@ -103,4 +103,29 @@ class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
       emit(current.copyWith(isRetrying: false));
     }
   }
+
+  /// NEW — Accept/Reject for a case opened from the Received Requests
+  /// inbox that hasn't been responded to yet (`case_.notification` is
+  /// present and `!isResponded`). Replaces the whole `caseDetail` with the
+  /// fresh case the accept/reject endpoint returns, same as
+  /// `RescueRequestsCubit._respond` does for the list.
+  Future<void> accept() => _respond(accept: true);
+  Future<void> reject() => _respond(accept: false);
+
+  Future<void> _respond({required bool accept}) async {
+    final current = state;
+    if (current is! EmergencyCaseDetailLoaded) return;
+    emit(current.copyWith(respondingAction: accept ? 'accept' : 'reject'));
+    try {
+      final updated = accept
+          ? await _repository.acceptRescueRequest(current.caseDetail.id)
+          : await _repository.rejectRescueRequest(current.caseDetail.id);
+      emit(EmergencyCaseDetailLoaded(updated));
+    } on ApiException {
+      // USER_HAS_ACTIVE_EMERGENCY / EMERGENCY_QUOTA_COMPLETED /
+      // EMERGENCY_ALREADY_CLOSED, or a plain "already responded" race —
+      // just stop the spinner, same tolerance as resolve()/retry() above.
+      emit(current.copyWith(clearRespondingAction: true));
+    }
+  }
 }

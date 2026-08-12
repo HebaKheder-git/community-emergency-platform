@@ -43,6 +43,9 @@ import '../repositories/auth_repository.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'help_support_screen.dart';
 import 'terms_policies_screen.dart';
+import '../cubits/ratings/ratings_cubit.dart';
+import '../core/api_exception.dart';
+import '../cubits/emergency_group/emergency_group_cubit.dart';
 
 class SettingsScreen extends StatefulWidget {
   // CHANGED — no more selectedNavIndex/onNavTap params. This screen used
@@ -71,6 +74,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final bool _userSignedUpWithEmail = true;
   String _userEmail = '';
   final _tokenStorage = TokenStorage();
+  final _ratingsCubit = RatingsCubit(); 
 
   // ── App settings ──────────────────────────────────────────────────────────
   String _selectedLanguage = 'English';
@@ -80,6 +84,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadProfile();
+  }
+
+  @override
+  void dispose() {
+    _ratingsCubit.close(); // NEW — add this line if dispose() already exists
+    super.dispose();
   }
 
   Future<void> _loadProfile() async {
@@ -98,6 +108,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
     } catch (_) {
       // Offline or token issue — keep showing the cached value.
+    }
+  }
+
+  Future<void> _updateRatable(bool value) async {
+    final previous = _allowRating;
+    setState(() => _allowRating = value);
+    try {
+      final confirmed = await _ratingsCubit.setRatable(value);
+      if (!mounted) return;
+      if (confirmed != value) setState(() => _allowRating = confirmed);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _allowRating = previous);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -123,7 +147,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       barrierColor: Colors.black.withOpacity(0.35),
       builder: (ctx) => _AllowRatingDialog(
         initialValue: _allowRating,
-        onChanged: (val) => setState(() => _allowRating = val),
+        onChanged: _updateRatable,
       ),
     );
   }
@@ -349,7 +373,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => const EditProfileScreen(),
+                            builder: (_) => EditProfileScreen(
+                              groupId: context.read<EmergencyGroupCubit>().state.homeGroupInfo?.groupId,
+                            ),
                           ),
                         );
                       },
@@ -733,78 +759,77 @@ class _AllowRatingDialogState extends State<_AllowRatingDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final maxWidth = size.width < 400 ? size.width * 0.9 : 380.0;
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ── Headline ────────────────────────────────────────────────────
-            const Text(
-              'Allow other community members\nto rate your account based on\nyour activity and helpfulness',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textDark,
-                height: 1.5,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: size.width * 0.06,
+        vertical: size.height * 0.05,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: size.height * 0.85),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: size.width * 0.06, vertical: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Allow other community members\nto rate your account based on\nyour activity and helpfulness',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                  height: 1.5,
+                ),
               ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // ── Toggle row ──────────────────────────────────────────────────
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5F5F5),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Allow account rating',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textDark,
+              const SizedBox(height: 28),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5F5F5),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Flexible(
+                      child: Text(
+                        'Allow account rating',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textDark,
+                        ),
+                      ),
                     ),
-                  ),
-                  Switch(
-                    value: _enabled,
-                    onChanged: (val) {
-                      setState(() => _enabled = val);
-                      widget.onChanged(val);
-                    },
-                    activeColor: Colors.white,
-                    activeTrackColor: AppColors.primaryRed,
-                    inactiveThumbColor: Colors.white,
-                    inactiveTrackColor: AppColors.borderGrey,
-                    thumbColor: WidgetStateProperty.all(Colors.white),
-                  ),
-                ],
+                    Switch(
+                      value: _enabled,
+                      onChanged: (val) {
+                        setState(() => _enabled = val);
+                        widget.onChanged(val);
+                      },
+                      activeColor: Colors.white,
+                      activeTrackColor: AppColors.primaryRed,
+                      inactiveThumbColor: Colors.white,
+                      inactiveTrackColor: AppColors.borderGrey,
+                      thumbColor: WidgetStateProperty.all(Colors.white),
+                    ),
+                  ],
+                ),
               ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ── Info footnote ───────────────────────────────────────────────
-            const Text(
-              'Your rating is visible to other users and reflects '
-              'how the community perceives your contributions '
-              'during emergency situations',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.textGrey,
-                height: 1.6,
+              const SizedBox(height: 24),
+              const Text(
+                'Your rating is visible to other users and reflects '
+                'how the community perceives your contributions '
+                'during emergency situations',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: AppColors.textGrey, height: 1.6),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -42,4 +42,21 @@ class EmergencyActionRules {
     if (case_.canRetry != null) return case_.canRetry!;
     return (case_.retryCount ?? 0) < (case_.maxRetries ?? 3);
   }
+
+  /// NEW — how many re-pings are left before the next attempt hits
+  /// EMERGENCY_RETRY_LIMIT_REACHED, using the same default cap of 3 that
+  /// [canRetry] falls back to.
+  static int remainingRetries(EmergencyCase case_) {
+    final max = case_.maxRetries ?? 3;
+    final used = case_.retryCount ?? 0;
+    final remaining = max - used;
+    return remaining < 0 ? 0 : remaining;
+  }
+
+  /// NEW — true right before the user's last available re-ping, i.e. the
+  /// Re-ping button is still enabled but this is the last tap that will
+  /// work. Backs the in-button warning on the active-case card and the
+  /// case detail screen.
+  static bool isLastRetryAttempt(EmergencyCase case_) =>
+      canRetry(case_) && remainingRetries(case_) == 1;
 }

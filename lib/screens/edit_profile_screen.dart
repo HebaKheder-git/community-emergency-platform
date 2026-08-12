@@ -57,14 +57,16 @@ import '../cubits/location/location_cubit.dart';
 import '../cubits/location/location_state.dart';
 import '../models/profile.dart';
 import '../models/location.dart';
+import '../cubits/ratings/ratings_cubit.dart';
+import '../cubits/ratings/ratings_state.dart';
+import '../widgets/rating_stars.dart';
 
-// Certificates & ratings have no backend endpoint yet — still mocked.
+// Certificates have no backend endpoint yet — still mocked.
 const String _mockCertificates = 'None';
-const double _mockRating = 3.5; // out of 5
-const int _mockRatingCount = 19;
 
 class EditProfileScreen extends StatefulWidget {
-  const EditProfileScreen({super.key});
+  final int? groupId;
+  const EditProfileScreen({super.key, this.groupId});
 
   @override
   State<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -75,6 +77,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final LocationCubit _locationCubit;
   bool _hydrated = false; // guards against overwriting user edits on rebuild
   bool _locationHydrated = false; // same guard, for the location section
+  late final RatingsCubit _ratingsCubit;
 
   File? _avatarFile;
   String? _existingAvatarUrl;
@@ -103,6 +106,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.initState();
     _profileCubit = ProfileCubit()..loadProfile();
     _locationCubit = LocationCubit()..loadLocation();
+    _ratingsCubit = RatingsCubit(); // NEW
+    if (widget.groupId != null) {
+      _ratingsCubit.loadMyStats(widget.groupId!); // CHANGED — was in didChangeDependencies
+    }
   }
 
   @override
@@ -116,6 +123,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _cityController.dispose();
     _profileCubit.close();
     _locationCubit.close();
+    _ratingsCubit.close();
     super.dispose();
   }
 
@@ -332,6 +340,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+
+ //void didChangeDependencies() {
+ //   super.didChangeDependencies();
+ //   if (_ratingsRequested) return;
+ //   final groupId = context.read<EmergencyGroupCubit>().state.homeGroupInfo?.groupId;
+ //   if (groupId != null) {
+ //     _ratingsRequested = true;
+ //     _ratingsCubit.loadMyStats(groupId);
+ //   }
+ // }
+
+
+
   // ── Save (everyone — see header note) ─────────────────────────────────────
   void _save() {
     _profileCubit.saveProfile(
@@ -369,6 +390,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       providers: [
         BlocProvider.value(value: _profileCubit),
         BlocProvider.value(value: _locationCubit),
+        BlocProvider.value(value: _ratingsCubit),
       ],
       child: MultiBlocListener(
         listeners: [
@@ -716,16 +738,54 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                           const SizedBox(height: 20),
                                           _FieldLabel('My ratings'),
                                           const SizedBox(height: 8),
-                                          _ReadOnlyField(
-                                            child: Row(
-                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                              children: [
-                                                const _StarRow(rating: _mockRating),
-                                                Text('$_mockRatingCount ratings',
-                                                    style: const TextStyle(
-                                                        fontSize: 14, color: AppColors.textGrey)),
-                                              ],
-                                            ),
+                                          BlocBuilder<RatingsCubit, RatingsState>(
+                                            builder: (context, ratingsState) {
+                                              final stats = ratingsState.myStats;
+                                              final loading = ratingsState.status ==
+                                                      RatingsStatus.loading &&
+                                                  stats == null;
+                                              return _ReadOnlyField(
+                                                child: loading
+                                                    ? const Center(
+                                                        child: SizedBox(
+                                                          width: 20,
+                                                          height: 20,
+                                                          child: CircularProgressIndicator(
+                                                              strokeWidth: 2),
+                                                        ),
+                                                      )
+                                                    : stats == null
+                                                        ? const Text(
+                                                            'No rating data yet',
+                                                            style: TextStyle(
+                                                                color: AppColors.hintGrey),
+                                                          )
+                                                        : Row(
+                                                            mainAxisAlignment:
+                                                                MainAxisAlignment.spaceBetween,
+                                                            children: [
+                                                              Text(
+                                                                stats.total == 0 ? '—' : stats.average!.toStringAsFixed(1),
+                                                                style: const TextStyle(
+                                                                  fontSize: 18,
+                                                                  fontWeight: FontWeight.w700,
+                                                                  color: AppColors.primaryRed,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(width: 8),
+                                                              RatingStarsDisplay(
+                                                                  value: stats.starValue,
+                                                                  size: 22),
+                                                              Text(
+                                                                '${stats.total} rating${stats.total == 1 ? '' : 's'}',
+                                                                style: const TextStyle(
+                                                                    fontSize: 14,
+                                                                    color: AppColors.textGrey),
+                                                              ),
+                                                            ],
+                                                          ),
+                                              );
+                                            },
                                           ),
                                         ],
                                       );
@@ -857,24 +917,24 @@ class _GenderSelector extends StatelessWidget {
   }
 }
 
-class _StarRow extends StatelessWidget {
-  final double rating;
-  final double size;
-  const _StarRow({required this.rating, this.size = 26});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(5, (i) {
-        final filled = rating >= i + 1;
-        final half = !filled && rating >= i + 0.5;
-        return Icon(
-          filled ? Icons.star_rounded : (half ? Icons.star_half_rounded : Icons.star_outline_rounded),
-          color: const Color(0xFFFFBD00),
-          size: size,
-        );
-      }),
-    );
-  }
-}
+//class _StarRow extends StatelessWidget {
+//  final double rating;
+//  final double size;
+//  const _StarRow({required this.rating, this.size = 26});
+//
+//  @override
+//  Widget build(BuildContext context) {
+//    return Row(
+//      mainAxisSize: MainAxisSize.min,
+//      children: List.generate(5, (i) {
+//        final filled = rating >= i + 1;
+//        final half = !filled && rating >= i + 0.5;
+//        return Icon(
+//          filled ? Icons.star_rounded : (half ? Icons.star_half_rounded : Icons.star_outline_rounded),
+//          color: const Color(0xFFFFBD00),
+//          size: size,
+//        );
+//      }),
+//    );
+//  }
+//}

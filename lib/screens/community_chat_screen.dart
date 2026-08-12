@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme/app_theme.dart';
 import '../models/chat_message.dart';
-import '../models/chat_group_info.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
@@ -15,6 +14,9 @@ import '../widgets/unverified_access_notice.dart';
 import '../cubits/chat/chat_cubit.dart';
 import '../cubits/chat/chat_state.dart';
 import 'package:geolocator/geolocator.dart';
+import '../screens/member_profile_screen.dart'; // add near the other imports
+import '../cubits/emergency_group/emergency_group_cubit.dart';
+
 // ════════════════════════════════════════════════════════════════════════════
 // CommunityChatScreen
 //
@@ -213,6 +215,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
   }
 
   void _showMembersSheet(ChatState state) {
+    final mainContext = context;
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -296,17 +299,46 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
                             color: m.isOnline ? const Color(0xFF34C759) : AppColors.textGrey,
                           ),
                         ),
+                        trailing: isMe
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.person_outline_rounded,
+                                    color: AppColors.primaryRed),
+                                tooltip: 'View profile',
+                                onPressed: () {
+                                  final groupId = mainContext.read<EmergencyGroupCubit>().state.homeGroupInfo?.groupId;
+                                  if (groupId == null) {
+                                    ScaffoldMessenger.of(mainContext).showSnackBar(
+                                      const SnackBar(
+                                          content: Text('Could not determine your group.')),
+                                    );
+                                    return;
+                                  }
+                                  Navigator.pop(sheetContext);
+                                  Navigator.push(
+                                    mainContext,
+                                    MaterialPageRoute(
+                                      builder: (_) => MemberProfileScreen(
+                                        userId: m.id,
+                                        groupId: groupId,
+                                        initialName: m.name,
+                                        initialAvatarUrl: m.avatarUrl,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                       );
                     },
                   ),
                 ),
-              const SizedBox(height: 8),
             ],
           ),
         );
       },
     );
   }
+
 
   // ── build ──────────────────────────────────────────────────────────────────
 

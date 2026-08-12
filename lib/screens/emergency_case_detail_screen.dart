@@ -88,6 +88,13 @@ class _CaseDetailView extends StatelessWidget {
           final canAct = !case_.isClosed &&
               (case_.userRelation.isCreator || case_.userRelation.isParticipant);
           final canRetry = case_.userRelation.isCreator && EmergencyActionRules.canRetry(case_);
+          final isLastAttempt = canRetry && EmergencyActionRules.isLastRetryAttempt(case_);
+          // NEW — this case was opened from Received Requests and hasn't
+          // been responded to yet: `case_.notification` only comes back
+          // populated on that endpoint (see EmergencyCaseDetailCubit.load's
+          // `markAsRead`), so its presence alone is enough to gate this.
+          final canRespond =
+              !case_.isClosed && case_.notification != null && !case_.notification!.isResponded;
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
@@ -168,16 +175,52 @@ class _CaseDetailView extends StatelessWidget {
                 if (canRetry)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: OutlinedButton.icon(
-                      onPressed: loaded.isRetrying ? null : () => context.read<EmergencyCaseDetailCubit>().retry(),
-                      icon: loaded.isRetrying
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.campaign_outlined),
-                      label: Text(loaded.isRetrying ? 'Re-pinging…' : 'Re-ping for help'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                        foregroundColor: AppColors.primaryRed,
-                        side: const BorderSide(color: AppColors.primaryRed),
+                    // CHANGED — was OutlinedButton.icon (a single-line
+                    // icon+label Row). This is a plain OutlinedButton with
+                    // a Column child so the "last attempt" warning can sit
+                    // as a second line *inside* the button.
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed:
+                            loaded.isRetrying ? null : () => context.read<EmergencyCaseDetailCubit>().retry(),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          foregroundColor: AppColors.primaryRed,
+                          side: const BorderSide(color: AppColors.primaryRed),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (loaded.isRetrying)
+                                  const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                else
+                                  const Icon(Icons.campaign_outlined, size: 20),
+                                const SizedBox(width: 8),
+                                Text(loaded.isRetrying ? 'Re-pinging…' : 'Re-ping for help'),
+                              ],
+                            ),
+                            if (isLastAttempt && !loaded.isRetrying) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'You have one last attempt remaining.',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.primaryRed.withOpacity(0.7),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -187,6 +230,56 @@ class _CaseDetailView extends StatelessWidget {
                       : (case_.userRelation.isCreator ? 'Mark as Resolved' : 'Mark My Part as Done'),
                   enabled: !loaded.isResolving,
                   onPressed: () => context.read<EmergencyCaseDetailCubit>().resolve(),
+                ),
+              ],
+
+              // NEW — Accept/Reject for a still-pending received request,
+              // mirroring the buttons on the Received Requests list tile.
+              if (canRespond) ...[
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: loaded.respondingAction != null
+                        ? null
+                        : () => context.read<EmergencyCaseDetailCubit>().accept(),
+                    icon: loaded.respondingAction == 'accept'
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.check_circle_outline),
+                    label: Text(loaded.respondingAction == 'accept' ? 'Accepting…' : 'Accept'),
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                      backgroundColor: const Color(0xFF27AE60),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: loaded.respondingAction != null
+                        ? null
+                        : () => context.read<EmergencyCaseDetailCubit>().reject(),
+                    icon: loaded.respondingAction == 'reject'
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.cancel_outlined),
+                    label: Text(loaded.respondingAction == 'reject' ? 'Rejecting…' : 'Reject'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                      foregroundColor: Colors.redAccent,
+                      side: const BorderSide(color: Colors.redAccent, width: 1.5),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 ),
               ],
             ],

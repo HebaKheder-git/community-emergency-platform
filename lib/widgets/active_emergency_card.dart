@@ -34,6 +34,12 @@ class ActiveEmergencyCard extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback onViewDetails;
 
+  /// NEW — true when this would be the user's last usable re-ping (see
+  /// `EmergencyActionRules.isLastRetryAttempt`). Shows a light-red warning
+  /// inside the Re-ping button instead of letting the limit be hit as a
+  /// surprise.
+  final bool isLastAttempt;
+
   const ActiveEmergencyCard({
     super.key,
     required this.caseDetail,
@@ -42,6 +48,7 @@ class ActiveEmergencyCard extends StatelessWidget {
     this.isRetrying = false,
     this.isLoading = false,
     this.onRetry,
+    this.isLastAttempt = false,
   });
 
   @override
@@ -131,24 +138,53 @@ class ActiveEmergencyCard extends StatelessWidget {
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton.icon(
+              // CHANGED — was OutlinedButton.icon (a fixed icon+label Row,
+              // no room for a second line). This is a plain OutlinedButton
+              // with a Column child instead, so the "last attempt" warning
+              // can render as a second line *inside* the button, per the
+              // request, rather than as a separate caption below it.
+              child: OutlinedButton(
                 onPressed: isRetrying ? null : onRetry,
-                icon: isRetrying
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.campaign_outlined, size: 20),
-                label: Text(
-                  isRetrying ? 'Re-pinging…' : 'Re-ping for help',
-                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-                ),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.primaryRed,
                   side: const BorderSide(color: AppColors.primaryRed, width: 1.5),
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (isRetrying)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          const Icon(Icons.campaign_outlined, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          isRetrying ? 'Re-pinging…' : 'Re-ping for help',
+                          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                    if (isLastAttempt && !isRetrying) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'You have one last attempt remaining.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primaryRed.withOpacity(0.7),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),

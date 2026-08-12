@@ -89,6 +89,15 @@ class ProfileRepository {
     return ProfileModel.fromJson(res);
   }
 
+  /// GET /users/{user}/profile — another member's public profile, opened
+  /// from the chat Members sheet. Sensitive fields (phone/address/location)
+  /// come back null when the owner hasn't made them public, so this
+  /// safely reuses ProfileModel as-is.
+  Future<ProfileModel> getUserProfile(int userId) async {
+    final res = await _api.get('/users/$userId/profile');
+    return ProfileModel.fromJson(res);
+  }
+
   // multipart/form-data has no native boolean type — everything becomes a
   // string. Laravel's `boolean` validation rule only accepts
   // true/false/1/0/"1"/"0", NOT the literal strings "true"/"false" (which
