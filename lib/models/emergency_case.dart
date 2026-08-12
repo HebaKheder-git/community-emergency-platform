@@ -198,8 +198,8 @@ class EmergencyCase extends Equatable {
       status: status,
       statusCategory:
           json['status_category'] as String? ?? (closedStatuses.contains(status) ? 'closed' : 'open'),
-      isClosed: json['is_closed'] as bool? ?? closedStatuses.contains(status),
-      isFalse: json['is_false'] as bool?,
+      isClosed: (json['status'] == 'resolved') as bool? ?? closedStatuses.contains(status),
+      isFalse: (json['status'] == 'false') as bool? ?? false,
       locationLat: parseDoubleSafe(json['location_lat']),
       locationLng: parseDoubleSafe(json['location_lng']),
       requiredRescuers: parseIntSafe(json['required_rescuers']),

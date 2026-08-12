@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'onboarding_screen.dart';
 
 // Swap this for your theme's actual brand red (e.g.
 // Theme.of(context).colorScheme.primary) if app_theme.dart already
@@ -6,24 +7,19 @@ import 'package:flutter/material.dart';
 // app_theme.dart wasn't part of what I could see.
 const _brandRed = Color(0xFFE0392B);
 
-/// Splash screen shown on every cold start. It's on screen for a fixed
-/// [duration] — a pure timer, not gated on any network or session
-/// check — and then hands off to whatever [onDone] resolves to.
-///
-/// [onDone] must only ever do fast, local work (e.g. reading the
-/// onboarding flag from shared_preferences) — never a network call.
-/// Any real waiting, like confirming the session with the backend,
-/// belongs on the screen [onDone] navigates to, with its own loading
-/// state — exactly like the app worked before onboarding/splash were
-/// added. Because of that split, this splash can never hang.
+/// First screen of the onboarding flow — the branded "Community
+/// Emergency Response System / Soteria" screen. Only ever reached on
+/// the user's very first launch (see main.dart, which skips straight
+/// to _SessionGate on every launch after that). Stays on screen for a
+/// fixed [duration], then always continues into OnboardingScreen (the
+/// "Step In, Stay Close." screen). It never checks the network or the
+/// session — that only happens later, on repeat launches.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({
     super.key,
-    required this.onDone,
-    this.duration = const Duration(seconds: 2),
+    this.duration = const Duration(seconds: 4),
   });
 
-  final Future<Widget> Function() onDone;
   final Duration duration;
 
   @override
@@ -38,13 +34,10 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _bootstrap() async {
-    final timer = Future.delayed(widget.duration);
-    final nextScreen = await widget.onDone();
-    await timer; // make sure the splash is shown for the full duration
-
+    await Future.delayed(widget.duration);
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => nextScreen),
+      MaterialPageRoute(builder: (_) => const OnboardingScreen()),
     );
   }
 

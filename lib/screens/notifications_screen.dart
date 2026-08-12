@@ -7,6 +7,12 @@ import '../cubits/auth/auth_state.dart';
 import '../cubits/notification/notification_cubit.dart';
 import '../cubits/notification/notification_state.dart';
 import '../widgets/unverified_access_notice.dart';
+// add to the existing import block
+import '../core/token_storage.dart';
+import '../cubits/bookings/bookings_cubit.dart';
+import 'emergency_case_detail_screen.dart';
+import 'my_bookings_screen.dart';
+import 'service_providers_screen.dart' show provider; // reuse the same role constant
 
 /// "Notifications" screen — opened by tapping the bell on [HomeScreen].
 /// Expects a [NotificationCubit] to already be provided by an ancestor
@@ -21,6 +27,8 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final _scrollController = ScrollController();
+  static const int _tabMyRequests = 0; // "Services I Requested"
+  static const int _tabReceived = 1;   // "Requested From Me"
 
   @override
   void initState() {
@@ -48,26 +56,65 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final navigation = await cubit.markAsRead(notification);
     if (!mounted) return;
 
-    if (navigation?.appScreen == 'EmergencyRescueDetail' &&
-        navigation?.emergencyId != null) {
-      // TODO — blocked on 3 things before this can push the real screen:
-      //  1. lib/models/emergency_alert.dart's actual fields.
-      //  2. The JSON shape of GET /emergency/rescue-requests/{id} — not
-      //     documented in the bell guides (only the path is confirmed).
-      //  3. lib/repositories/emergency_repository.dart — may already have
-      //     a fetch method for this worth reusing.
-      // Once available:
-      //   final alert = await emergencyRepository.getRescueRequest(
-      //       navigation!.emergencyId!);
-      //   Navigator.push(context, MaterialPageRoute(
-      //     builder: (_) => EmergencyAlertDetailScreen(alert: alert),
-      //   ));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Opening rescue request…')),
-      );
+    switch (notification.type) {
+      case NotificationType.sosEmergency:
+        final emergencyId = int.tryParse(navigation?.emergencyId ?? '');
+        if (emergencyId == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Couldn't open this alert.")),
+          );
+          return;
+        }
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => EmergencyCaseDetailScreen(emergencyId: emergencyId, markAsRead: true),
+          ),
+        );
+        break;
+
+      
+      // My own request's status changed — open the tab showing services I requested.
+      case NotificationType.serviceBookingReceived:
+      case NotificationType.serviceBookingApproved:
+      case NotificationType.serviceBookingRejected:
+      case NotificationType.serviceBookingCompleted:
+        await _openMyBookings(initialTabIndex: _tabMyRequests);
+        break;
+      // Someone requested / actioned MY service — open the tab where I
+      // manage requests made to me.
+      case NotificationType.serviceRequestApproved:
+      case NotificationType.serviceRequestRejected:
+        await _openMyBookings(initialTabIndex: _tabReceived);
+        break;
+
+      // Per your call: no navigation for either — markAsRead above is all we do.
+      case NotificationType.trustVerificationApproved:
+      case NotificationType.trustVerificationRejected:
+        break;
+
+      default:
+        // group_chat_message never reaches here (filtered in the cubit);
+        // any other/unrecognized type: mark-as-read only.
+        break;
     }
-    // Other types have no confirmed destination screen yet per the backend
-    // docs — marking as read (done above) is all we do for them for now.
+  }
+
+  Future<void> _openMyBookings({required int initialTabIndex}) async {
+    final authState = context.read<AuthCubit>().state;
+    final isProvider = authState.roles.contains(provider);
+    final userId = await TokenStorage().readId();
+    if (!mounted) return;
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MyBookingsScreen(
+          cubit: context.read<BookingsCubit>(), // CHANGED — shared instance, not a new one
+          isProvider: isProvider,
+          currentUserId: userId,
+          initialTabIndex: initialTabIndex,
+        ),
+      ),
+    );
   }
 
   @override

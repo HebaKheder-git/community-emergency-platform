@@ -17,7 +17,6 @@ import '../cubits/emergency_group/emergency_group_state.dart';
 import '../widgets/home_not_joined_group_content.dart';
 import '../core/chat_notification_listener.dart';
 import '../cubits/notification/notification_cubit.dart';
-import '../cubits/notification/notification_state.dart'; 
 import '../core/token_storage.dart';
 import '../widgets/notification_bell_icon.dart';
 import 'edit_profile_screen.dart';
@@ -36,6 +35,8 @@ import '../widgets/active_emergency_card.dart';
 import 'emergency_dashboard_screen.dart';
 import 'emergency_case_detail_screen.dart';
 import '../core/emergency_action_rules.dart';
+import '../cubits/bookings/bookings_cubit.dart';
+
 
 // ════════════════════════════════════════════════════════════════════════════
 // HomeScreen — the persistent bottom-tab "shell" for the whole app.
@@ -100,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen>
   // and back the active-case card itself.
   final EmergencyStatusCubit _statusCubit = EmergencyStatusCubit();
   final EmergencyReportCubit _reportCubit = EmergencyReportCubit();
+  final BookingsCubit _bookingsCubit = BookingsCubit();
 
   // Pulse animation
   late AnimationController _pulseController;
@@ -132,6 +134,7 @@ class _HomeScreenState extends State<HomeScreen>
     _refreshEmergencyStatus(); // NEW — checks GET /emergency/my-active-status
     // (+ /emergency/my-case for the creator flow) before the SOS button
     // is ever shown, per the Active State Lock rule.
+    _bookingsCubit.loadMyBookings();
 
     // Starts false since we open on the Home tab (index 0), not Chat.
     ChatNotificationListener.setChatScreenActive(_selectedNavIndex == 1);
@@ -155,6 +158,7 @@ class _HomeScreenState extends State<HomeScreen>
     _profileCubit.close();
     _statusCubit.close(); // NEW
     _reportCubit.close(); // NEW
+    _bookingsCubit.close();
     super.dispose();
   }
 
@@ -244,8 +248,11 @@ class _HomeScreenState extends State<HomeScreen>
             onBellTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => BlocProvider.value(
-                  value: _notificationCubit,
+                builder: (_) => MultiBlocProvider( // CHANGED
+                providers: [
+                  BlocProvider.value(value: _notificationCubit),
+                  BlocProvider.value(value: _bookingsCubit), // NEW
+                ],
                   child: const NotificationsScreen(),
                 ),
               )
@@ -265,8 +272,11 @@ class _HomeScreenState extends State<HomeScreen>
                 onBellTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => BlocProvider.value(
-                      value: _notificationCubit,
+                    builder: (_) => MultiBlocProvider( // CHANGED
+                      providers: [
+                        BlocProvider.value(value: _notificationCubit),
+                        BlocProvider.value(value: _bookingsCubit), // NEW
+                      ],
                       child: const NotificationsScreen(),
                     ),
                   ),
@@ -345,8 +355,11 @@ class _HomeScreenState extends State<HomeScreen>
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => BlocProvider.value(
-                                value: _notificationCubit,
+                              builder: (_) => MultiBlocProvider( // CHANGED
+                                providers: [
+                                  BlocProvider.value(value: _notificationCubit),
+                                  BlocProvider.value(value: _bookingsCubit), // NEW
+                                ],
                                 child: const NotificationsScreen(),
                               ),
                             ),
@@ -609,6 +622,7 @@ class _HomeScreenState extends State<HomeScreen>
         BlocProvider.value(value: _profileCubit),
         BlocProvider.value(value: _statusCubit), // NEW
         BlocProvider.value(value: _reportCubit), // NEW
+        BlocProvider.value(value: _bookingsCubit),
       ],
       child: BlocListener<ProfileCubit, ProfileState>(
         bloc: _profileCubit,

@@ -41,12 +41,27 @@ class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
     }
   }
 
+  /// CHANGED — a previous fix here tried to read `myParticipation` back
+  /// off the resolve response to know when a participant's own part was
+  /// done, so the button could hide itself. Confirmed against a real
+  /// response that this doesn't work — `POST /emergency/cases/{id}/resolve`
+  /// only ever returns `{ id, status, closed_at }`, nothing
+  /// participation-specific. Reverted that attempt. What resolve() now
+  /// does instead: on success, still update `status`/`isClosed`/
+  /// `closedAt` as before (this is what correctly makes the button
+  /// disappear on the CREATOR path, since their resolve closes the whole
+  /// case). On failure, it now rethrows instead of swallowing the
+  /// exception, so the caller — the case detail screen's `onPressed` — can
+  /// show the backend's actual message. That was the real fix for
+  /// "nothing happens": there was no failure feedback at all, silently or
+  /// otherwise; the tap could have failed and the button would still just
+  /// sit there unchanged with no indication why.
   Future<void> resolve() async {
     final current = state;
     if (current is! EmergencyCaseDetailLoaded) return;
     emit(current.copyWith(isResolving: true));
     try {
-      final updated = await _repository.resolveCase(current.caseDetail.id);
+      final updated = await _repository.resolveMyCase();
       emit(current.copyWith(
         caseDetail: current.caseDetail.copyWith(
           status: updated.status,
@@ -56,8 +71,8 @@ class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
         isResolving: false,
       ));
     } on ApiException {
-      // EMERGENCY_ALREADY_CLOSED, most likely (double-tap race).
       emit(current.copyWith(isResolving: false));
+      rethrow; // NEW — lets the UI show the real error instead of nothing.
     }
   }
 

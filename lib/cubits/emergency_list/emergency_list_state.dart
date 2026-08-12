@@ -7,7 +7,17 @@ enum EmergencyListSource { myReports, myParticipations, explore }
 /// / FINISHED, plus an "All" chip. FINISHED maps to `status_group=closed`
 /// (covers both `resolved` and `false`, since the backend doesn't have a
 /// single literal status for "finished").
-enum EmergencyStatusFilter { all, isNew, inProgress, completedQuota, finished }
+///
+/// CHANGED — added [falseAlarm]. The backend also supports filtering by
+/// the literal status value directly (`?status=false`, confirmed against
+/// Yosef's Postman collection), so "false alarm / cancelled" cases can get
+/// their own chip instead of only being reachable as part of the broader
+/// "Finished" (`status_group=closed`) bucket. [finished] is left as-is
+/// (still the closed-cases catch-all, so it still includes false alarms
+/// too) — this is purely additive. If you'd rather "Finished" meant only
+/// `resolved` now that false alarms have their own chip, that's a
+/// one-line change (see [statusGroupValue] below) — just say the word.
+enum EmergencyStatusFilter { all, isNew, inProgress, completedQuota, finished, falseAlarm }
 
 extension EmergencyStatusFilterX on EmergencyStatusFilter {
   /// Value sent as `?status=` — null means "don't send that param".
@@ -19,6 +29,8 @@ extension EmergencyStatusFilterX on EmergencyStatusFilter {
         return 'in_progress';
       case EmergencyStatusFilter.completedQuota:
         return 'completed_quota';
+      case EmergencyStatusFilter.falseAlarm: // NEW
+        return 'false';
       case EmergencyStatusFilter.all:
       case EmergencyStatusFilter.finished:
         return null;
@@ -40,6 +52,10 @@ extension EmergencyStatusFilterX on EmergencyStatusFilter {
         return 'Capacity Reached';
       case EmergencyStatusFilter.finished:
         return 'Finished';
+      case EmergencyStatusFilter.falseAlarm: // NEW — matches
+        // emergencyStatusLabel('false') so the filter chip and the status
+        // badge use the same word for the same thing.
+        return 'False Alarm';
     }
   }
 }

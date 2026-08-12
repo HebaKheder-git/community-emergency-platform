@@ -14,7 +14,6 @@ import 'add_edit_service_screen.dart';
 import '../core/token_storage.dart';
 import '../models/booking.dart';
 import '../cubits/bookings/bookings_cubit.dart';
-import '../cubits/bookings/bookings_state.dart';
 import '../widgets/request_service_sheet.dart';
 import 'my_bookings_screen.dart';
 import 'service_detail_sheet.dart';
@@ -41,7 +40,7 @@ class ServiceProvidersScreen extends StatefulWidget {
 class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     with WidgetsBindingObserver {
   late final ServicesCubit _cubit;
-  late final BookingsCubit _bookingsCubit; // NEW
+  late final BookingsCubit _bookingsCubit; // CHANGED — no longer created here
   int? _currentUserId; 
   // NEW — used to hide "Request Now" on your own services
   // late final LocationCubit _locationCubit;
@@ -53,8 +52,8 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     _cubit = ServicesCubit()
       ..loadFilters()
       ..selectHomeGroup(); // default source shown on first open
-    _bookingsCubit = BookingsCubit(); // NEW
-    _bookingsCubit.loadMyBookings(); // NEW — so tapping a card has group context ready
+    _bookingsCubit = context.read<BookingsCubit>(); // CHANGED — shared instance from HomeScreen
+    //_bookingsCubit.loadMyBookings(); // NEW — so tapping a card has group context ready
     TokenStorage().readId().then((id) { // NEW
       if (mounted) setState(() => _currentUserId = id);
     });
@@ -65,7 +64,7 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cubit.close();
-    _bookingsCubit.close(); // NEW
+    //_bookingsCubit.close(); // NEW
     // _locationCubit.close();
     super.dispose();
   }
@@ -319,7 +318,7 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     return MultiBlocProvider(
       providers: [
         BlocProvider.value(value: _cubit),
-        BlocProvider.value(value: _bookingsCubit), // NEW
+        //BlocProvider.value(value: _bookingsCubit), // NEW
       ],
       child: Container(
         color: const Color(0xFFF0F0F0),

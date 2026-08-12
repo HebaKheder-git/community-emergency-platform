@@ -1,5 +1,8 @@
 import 'package:equatable/equatable.dart';
 import '../../models/emergency_case.dart';
+import '../emergency_list/emergency_list_state.dart'; // NEW — reuses EmergencyStatusFilter
+// so Received Requests filters by case status exactly the same way
+// My Reports / My Participations / Explore do.
 
 abstract class RescueRequestsState extends Equatable {
   const RescueRequestsState();
@@ -19,6 +22,7 @@ class RescueRequestsLoaded extends RescueRequestsState {
   final List<EmergencyCase> items;
   final PaginationMeta meta;
   final bool pendingOnly;
+  final EmergencyStatusFilter filter; // NEW
   final bool isLoadingMore;
   /// id of the request currently being accepted/rejected, if any — lets the
   /// UI show a spinner on just that row's buttons instead of the whole list.
@@ -27,6 +31,7 @@ class RescueRequestsLoaded extends RescueRequestsState {
     required this.items,
     required this.meta,
     required this.pendingOnly,
+    this.filter = EmergencyStatusFilter.all, // NEW
     this.isLoadingMore = false,
     this.respondingId,
   });
@@ -35,6 +40,7 @@ class RescueRequestsLoaded extends RescueRequestsState {
     List<EmergencyCase>? items,
     PaginationMeta? meta,
     bool? pendingOnly,
+    EmergencyStatusFilter? filter, // NEW
     bool? isLoadingMore,
     int? respondingId,
     bool clearRespondingId = false,
@@ -43,12 +49,13 @@ class RescueRequestsLoaded extends RescueRequestsState {
         items: items ?? this.items,
         meta: meta ?? this.meta,
         pendingOnly: pendingOnly ?? this.pendingOnly,
+        filter: filter ?? this.filter, // NEW
         isLoadingMore: isLoadingMore ?? this.isLoadingMore,
         respondingId: clearRespondingId ? null : (respondingId ?? this.respondingId),
       );
 
   @override
-  List<Object?> get props => [items, meta, pendingOnly, isLoadingMore, respondingId];
+  List<Object?> get props => [items, meta, pendingOnly, filter, isLoadingMore, respondingId];
 }
 
 class RescueRequestsError extends RescueRequestsState {

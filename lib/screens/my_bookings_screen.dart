@@ -26,12 +26,14 @@ class MyBookingsScreen extends StatefulWidget {
   final BookingsCubit cubit;
   final bool isProvider;
   final int? currentUserId; // NEW
+  final int initialTabIndex;
 
   const MyBookingsScreen({
     super.key,
     required this.cubit,
     required this.isProvider,
     required this.currentUserId, // NEW
+    this.initialTabIndex = 0, // NEW — defaults to "Services I Requested"
   });
 
   @override
@@ -49,10 +51,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   @override
   Widget build(BuildContext context) {
     final tabCount = widget.isProvider ? 2 : 1;
+    // Clamp so a "Requested From Me" deep-link never crashes for a
+    // non-provider (single-tab) view — falls back to the only tab there is.
+    final initialIndex = widget.initialTabIndex.clamp(0, tabCount - 1);
     return BlocProvider.value(
       value: widget.cubit,
       child: DefaultTabController(
         length: tabCount,
+        initialIndex: initialIndex, // NEW
         child: Scaffold(
           backgroundColor: const Color(0xFFF0F0F0),
           appBar: AppBar(

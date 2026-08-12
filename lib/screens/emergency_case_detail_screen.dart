@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../theme/app_theme.dart';
 import '../core/emergency_action_rules.dart';
+import '../core/api_exception.dart';
 import '../cubits/emergency_case_detail/emergency_case_detail_cubit.dart';
 import '../cubits/emergency_case_detail/emergency_case_detail_state.dart';
 import '../widgets/emergency_status_widgets.dart';
@@ -85,6 +86,16 @@ class _CaseDetailView extends StatelessWidget {
 
           final loaded = state as EmergencyCaseDetailLoaded;
           final case_ = loaded.caseDetail;
+          // CHANGED — reverted the "hide once myParticipation.isResolvedByUser
+          // is true" attempt from before. Confirmed against a real response
+          // (see EmergencyCaseDetailCubit.resolve) that
+          // POST /emergency/cases/{id}/resolve never returns anything
+          // participation-specific, so there was no reliable signal to
+          // hide the button with — it would have just stayed hidden-never,
+          // i.e. done nothing. Back to the simple rule: a participant can
+          // act as long as the case itself isn't closed yet (closing
+          // fully requires every participant to have resolved, which this
+          // client has no way to detect per-person anyway).
           final canAct = !case_.isClosed &&
               (case_.userRelation.isCreator || case_.userRelation.isParticipant);
           final canRetry = case_.userRelation.isCreator && EmergencyActionRules.canRetry(case_);
@@ -92,9 +103,12 @@ class _CaseDetailView extends StatelessWidget {
           // NEW — this case was opened from Received Requests and hasn't
           // been responded to yet: `case_.notification` only comes back
           // populated on that endpoint (see EmergencyCaseDetailCubit.load's
-          // `markAsRead`), so its presence alone is enough to gate this.
-          final canRespond =
-              !case_.isClosed && case_.notification != null && !case_.notification!.isResponded;
+          // `markAsRead`). Also runs the same `canJoin` check Received
+          // Requests' list view uses, so these buttons don't stay live on
+          // a request whose case has since closed or filled up.
+          final canRespond = case_.notification != null &&
+              !case_.notification!.isResponded &&
+              EmergencyActionRules.canJoin(case_, null);
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
@@ -224,13 +238,40 @@ class _CaseDetailView extends StatelessWidget {
                       ),
                     ),
                   ),
-                PrimaryButton(
-                  label: loaded.isResolving
-                      ? 'Resolving…'
-                      : (case_.userRelation.isCreator ? 'Mark as Resolved' : 'Mark My Part as Done'),
-                  enabled: !loaded.isResolving,
-                  onPressed: () => context.read<EmergencyCaseDetailCubit>().resolve(),
-                ),
+                if (case_.userRelation.isCreator)
+                  PrimaryButton(
+                    label: loaded.isResolving
+                        ? 'Resolving…'
+                        : 'Mark as Resolved',
+                    enabled: !loaded.isResolving,
+                    // CHANGED — this used to just fire-and-forget
+                    // `resolve()`. For the CREATOR, the case closing was
+                    // visible feedback enough (the whole section disappears).
+                    // For a PARTICIPANT, nothing on screen changes either way
+                    // — the case stays open until everyone's resolved, and
+                    // (confirmed above) the response carries nothing to
+                    // reflect that *your* part specifically went through. So
+                    // this now shows a toast either way: the backend's own
+                    // confirmation on success, or the real error message
+                    // (e.g. if you'd already resolved and tap again) on
+                    // failure — instead of the tap visibly doing nothing.
+                    onPressed: () async {
+                      try {
+                        await context.read<EmergencyCaseDetailCubit>().resolve();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Your resolution has been recorded.')),
+                          );
+                        }
+                      } on ApiException catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(e.message)),
+                          );
+                        }
+                      }
+                    },
+                  ),
               ],
 
               // NEW — Accept/Reject for a still-pending received request,

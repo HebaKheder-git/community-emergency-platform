@@ -1,5 +1,4 @@
 // lib/repositories/ratings_repository.dart
-import 'dart:ffi';
 
 import '../core/api_client.dart';
 import '../models/rating.dart';

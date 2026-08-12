@@ -3,6 +3,7 @@ import '../core/api_exception.dart';
 import '../models/emergency_active_status.dart';
 import '../models/emergency_case.dart';
 import '../models/emergency_paginated_response.dart';
+import '../core/debug_log.dart';
 
 class EmergencyRepository {
   EmergencyRepository({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
@@ -53,6 +54,7 @@ class EmergencyRepository {
 
   Future<EmergencyCase> resolveMyCase() async {
     final json = await _apiClient.post('/emergency/my-case/resolve');
+    logJson('[EmergencyRepository] resolveMyCase -> json', json);
     return EmergencyCase.fromJson(json['data'] as Map<String, dynamic>);
   }
 
@@ -70,6 +72,7 @@ class EmergencyRepository {
   /// applies based on who's calling; the client just hits the same URL.
   Future<EmergencyCase> resolveCase(int emergencyId) async {
     final json = await _apiClient.post('/emergency/cases/$emergencyId/resolve');
+    logJson('[EmergencyRepository] resolveCase -> json', json);
     return EmergencyCase.fromJson(json['data'] as Map<String, dynamic>);
   }
 
