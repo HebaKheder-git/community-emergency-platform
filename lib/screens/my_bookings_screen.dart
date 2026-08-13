@@ -267,15 +267,7 @@ class _ReceivedRequestsList extends StatelessWidget {
                           ),
                         ],
                       )
-                    // NEW — see the matching comment in _MyRequestsList.
-                    : booking.status == BookingStatus.approved
-                        ? _SmallActionButton(
-                            label: 'Mark Completed',
-                            color: AppColors.primaryRed,
-                            busy: busy,
-                            onTap: () => cubit.completeBookingAsProvider(booking.id),
-                          )
-                        : null,
+                    : null,
               );
             },
           ),

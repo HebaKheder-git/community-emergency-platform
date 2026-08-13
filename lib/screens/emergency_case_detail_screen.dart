@@ -238,40 +238,39 @@ class _CaseDetailView extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (case_.userRelation.isCreator)
-                  PrimaryButton(
-                    label: loaded.isResolving
-                        ? 'Resolving…'
-                        : 'Mark as Resolved',
-                    enabled: !loaded.isResolving,
-                    // CHANGED — this used to just fire-and-forget
-                    // `resolve()`. For the CREATOR, the case closing was
-                    // visible feedback enough (the whole section disappears).
-                    // For a PARTICIPANT, nothing on screen changes either way
-                    // — the case stays open until everyone's resolved, and
-                    // (confirmed above) the response carries nothing to
-                    // reflect that *your* part specifically went through. So
-                    // this now shows a toast either way: the backend's own
-                    // confirmation on success, or the real error message
-                    // (e.g. if you'd already resolved and tap again) on
-                    // failure — instead of the tap visibly doing nothing.
-                    onPressed: () async {
-                      try {
-                        await context.read<EmergencyCaseDetailCubit>().resolve();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Your resolution has been recorded.')),
-                          );
-                        }
-                      } on ApiException catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.message)),
-                          );
-                        }
+                PrimaryButton(
+                  label: loaded.isResolving
+                      ? 'Resolving…'
+                      : (case_.userRelation.isCreator ? 'Mark as Resolved' : 'Mark My Part as Done'),
+                  enabled: !loaded.isResolving,
+                  // CHANGED — this used to just fire-and-forget
+                  // `resolve()`. For the CREATOR, the case closing was
+                  // visible feedback enough (the whole section disappears).
+                  // For a PARTICIPANT, nothing on screen changes either way
+                  // — the case stays open until everyone's resolved, and
+                  // (confirmed above) the response carries nothing to
+                  // reflect that *your* part specifically went through. So
+                  // this now shows a toast either way: the backend's own
+                  // confirmation on success, or the real error message
+                  // (e.g. if you'd already resolved and tap again) on
+                  // failure — instead of the tap visibly doing nothing.
+                  onPressed: () async {
+                    try {
+                      await context.read<EmergencyCaseDetailCubit>().resolve();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Your resolution has been recorded.')),
+                        );
                       }
-                    },
-                  ),
+                    } on ApiException catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.message)),
+                        );
+                      }
+                    }
+                  },
+                ),
               ],
 
               // NEW — Accept/Reject for a still-pending received request,

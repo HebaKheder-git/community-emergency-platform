@@ -107,6 +107,9 @@ class _HomeScreenState extends State<HomeScreen>
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
 
+  final ValueNotifier<int> _openMyServicesSignal = ValueNotifier<int>(0); // NEW
+  static const int _serviceProvidersTabIndex = 3; // NEW — matches IndexedStack order
+
   String get _displayName => _realUserName ?? widget.userName;
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
@@ -159,6 +162,7 @@ class _HomeScreenState extends State<HomeScreen>
     _statusCubit.close(); // NEW
     _reportCubit.close(); // NEW
     _bookingsCubit.close();
+    _openMyServicesSignal.dispose();
     super.dispose();
   }
 
@@ -245,18 +249,24 @@ class _HomeScreenState extends State<HomeScreen>
         if (!verified) {
           return HomeUnverifiedContent(
             userName: _displayName,
-            onBellTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MultiBlocProvider( // CHANGED
-                providers: [
-                  BlocProvider.value(value: _notificationCubit),
-                  BlocProvider.value(value: _bookingsCubit), // NEW
-                ],
-                  child: const NotificationsScreen(),
+            onBellTap: () async { // CHANGED — was a single-expression arrow
+              final result = await Navigator.push<NotificationPopResult>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => MultiBlocProvider(
+                    providers: [
+                      BlocProvider.value(value: _notificationCubit),
+                      BlocProvider.value(value: _bookingsCubit),
+                    ],
+                    child: const NotificationsScreen(),
+                  ),
                 ),
-              )
-            ),
+              );
+              if (result == NotificationPopResult.openMyServices && mounted) {
+                _onNavTap(_serviceProvidersTabIndex); // switch to the Service Providers tab
+                _openMyServicesSignal.value++;        // tell the already-mounted screen to open the sheet
+              }
+            },
           );
         }
         return BlocBuilder<EmergencyGroupCubit, EmergencyGroupState>(
@@ -269,18 +279,24 @@ class _HomeScreenState extends State<HomeScreen>
             if (checkStatus == HomeGroupCheckStatus.noGroup) {
               return HomeNotJoinedGroupContent(
                 userName: _displayName,
-                onBellTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => MultiBlocProvider( // CHANGED
-                      providers: [
-                        BlocProvider.value(value: _notificationCubit),
-                        BlocProvider.value(value: _bookingsCubit), // NEW
-                      ],
-                      child: const NotificationsScreen(),
+                onBellTap: () async { // CHANGED — was a single-expression arrow
+                  final result = await Navigator.push<NotificationPopResult>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MultiBlocProvider(
+                        providers: [
+                          BlocProvider.value(value: _notificationCubit),
+                          BlocProvider.value(value: _bookingsCubit),
+                        ],
+                        child: const NotificationsScreen(),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                  if (result == NotificationPopResult.openMyServices && mounted) {
+                    _onNavTap(_serviceProvidersTabIndex); // switch to the Service Providers tab
+                    _openMyServicesSignal.value++;        // tell the already-mounted screen to open the sheet
+                  }
+                },
                 onSearchForGroupPressed: _onSearchForGroupPressed,
               );
             }
@@ -352,18 +368,24 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         const SizedBox(width: 10),
                         NotificationBellIcon(
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => MultiBlocProvider( // CHANGED
-                                providers: [
-                                  BlocProvider.value(value: _notificationCubit),
-                                  BlocProvider.value(value: _bookingsCubit), // NEW
-                                ],
-                                child: const NotificationsScreen(),
+                          onTap: () async { // CHANGED — was a single-expression arrow
+                            final result = await Navigator.push<NotificationPopResult>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => MultiBlocProvider(
+                                  providers: [
+                                    BlocProvider.value(value: _notificationCubit),
+                                    BlocProvider.value(value: _bookingsCubit),
+                                  ],
+                                  child: const NotificationsScreen(),
+                                ),
                               ),
-                            ),
-                          ),
+                            );
+                            if (result == NotificationPopResult.openMyServices && mounted) {
+                              _onNavTap(_serviceProvidersTabIndex); // switch to the Service Providers tab
+                              _openMyServicesSignal.value++;        // tell the already-mounted screen to open the sheet
+                            }
+                          },
                         ),
                       ],
                     ),
@@ -675,7 +697,7 @@ class _HomeScreenState extends State<HomeScreen>
                 _buildHomeTab(),
                 const CommunityChatScreen(),
                 const MarketplacesScreen(),
-                const ServiceProvidersScreen(),
+                ServiceProvidersScreen(openMyServicesSignal: _openMyServicesSignal), // CHANGED — no longer const
                 const SettingsScreen(),
               ],
             ),

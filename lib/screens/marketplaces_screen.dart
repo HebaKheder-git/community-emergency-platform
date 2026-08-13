@@ -328,14 +328,21 @@ class _MarketplacesScreenState extends State<MarketplacesScreen> {
                         textAlign: TextAlign.center,
                       ),
                     )
+                  // CHANGED — taller cells (childAspectRatio lowered from
+                  // 0.72 to 0.66) and tighter spacing so the image + 3
+                  // lines of text actually fit inside each cell instead of
+                  // overflowing it. The card itself (below) is also now
+                  // self-fitting, so this ratio is a good default rather
+                  // than a hard requirement.
                   : GridView.builder(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
                       itemCount: results.length,
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 3,
-                        mainAxisSpacing: 18,
-                        crossAxisSpacing: 14,
-                        childAspectRatio: 0.72,
+                        mainAxisSpacing: 16,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 0.66,
                       ),
                       itemBuilder: (context, index) {
                         return _MarketplaceCard(marketplace: results[index]);
@@ -351,6 +358,19 @@ class _MarketplacesScreenState extends State<MarketplacesScreen> {
 
 // ════════════════════════════════════════════════════════════════════════════
 // Marketplace grid card
+//
+// CHANGED — rebuilt to size itself to whatever the grid cell gives it
+// instead of assuming a fixed pixel budget:
+//   • The image is no longer forced to a 1:1 AspectRatio. Instead it takes
+//     a fixed *share* (flex) of the card's actual height, so it scales
+//     with the cell on every screen size.
+//   • The text block below it is wrapped in a FittedBox. Normally it
+//     renders at full size; if a given device/cell is ever too small for
+//     the three lines of text, the block scales down as a whole instead
+//     of throwing a "RenderFlex overflowed" error. This is what was
+//     causing the previous cards to not fit — a fixed childAspectRatio
+//     couldn't guarantee enough room for the image + 2-line name +
+//     category + 2-line location on narrower phones.
 // ════════════════════════════════════════════════════════════════════════════
 
 class _MarketplaceCard extends StatelessWidget {
@@ -370,15 +390,16 @@ class _MarketplaceCard extends StatelessWidget {
         );
       },
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AspectRatio(
-            aspectRatio: 1,
+          // Image — takes a fixed share of the card's height.
+          Expanded(
+            flex: 6,
             child: Container(
               decoration: BoxDecoration(
                 color: AppColors.disabledRed,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.primaryRed, width: 1.4),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.primaryRed, width: 1.2),
                 image: marketplace.imageUrl != null
                     ? DecorationImage(
                         image: NetworkImage(marketplace.imageUrl!),
@@ -392,60 +413,82 @@ class _MarketplaceCard extends StatelessWidget {
               child: marketplace.imageUrl == null
                   ? const Icon(
                       Icons.handyman_outlined,
-                      size: 34,
+                      size: 26,
                       color: AppColors.primaryRed,
                     )
                   : null,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            marketplace.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primaryRed,
-              height: 1.2,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            marketplace.category.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textDark,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.location_on,
-                    size: 11, color: AppColors.textGrey),
-              ),
-              const SizedBox(width: 2),
-              Expanded(
-                child: Text(
-                  marketplace.locationLabel,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textGrey,
-                    height: 1.2,
+          const SizedBox(height: 4),
+          // Text block — self-fitting via LayoutBuilder + FittedBox.
+          Expanded(
+            flex: 5,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    width: constraints.maxWidth,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Text(
+                          marketplace.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryRed,
+                            height: 1.15,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          marketplace.category.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 1.5),
+                              child: Icon(Icons.location_on,
+                                  size: 10, color: AppColors.textGrey),
+                            ),
+                            const SizedBox(width: 2),
+                            Expanded(
+                              child: Text(
+                                marketplace.locationLabel,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.textGrey,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
-            ],
+                );
+              },
+            ),
           ),
         ],
       ),

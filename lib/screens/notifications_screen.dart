@@ -18,6 +18,10 @@ import 'service_providers_screen.dart' show provider; // reuse the same role con
 /// Expects a [NotificationCubit] to already be provided by an ancestor
 /// (HomeScreen wraps its push route in BlocProvider.value so this screen
 /// shares the same cubit/badge state, instead of refetching separately).
+
+
+// notifications_screen.dart — new small enum, exported for home_screen.dart to use
+enum NotificationPopResult { openMyServices }
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -71,25 +75,28 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
         );
         break;
-
+ 
       
-      // My own request's status changed — open the tab showing services I requested.
-      case NotificationType.serviceBookingReceived:
+      // My own request's status changed — open the tab showing services I requested
       case NotificationType.serviceBookingApproved:
       case NotificationType.serviceBookingRejected:
-      case NotificationType.serviceBookingCompleted:
         await _openMyBookings(initialTabIndex: _tabMyRequests);
         break;
       // Someone requested / actioned MY service — open the tab where I
       // manage requests made to me.
-      case NotificationType.serviceRequestApproved:
-      case NotificationType.serviceRequestRejected:
+      case NotificationType.serviceBookingReceived:
+      case NotificationType.serviceBookingCompleted:
         await _openMyBookings(initialTabIndex: _tabReceived);
         break;
 
       // Per your call: no navigation for either — markAsRead above is all we do.
       case NotificationType.trustVerificationApproved:
       case NotificationType.trustVerificationRejected:
+        break;
+
+      case NotificationType.serviceRequestApproved:
+      case NotificationType.serviceRequestRejected:
+        await _openMyServices();
         break;
 
       default:
@@ -115,6 +122,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openMyServices() async {
+    // Pop back to HomeScreen instead of pushing a second ServiceProvidersScreen
+    // — that would create a duplicate ServicesCubit and need EmergencyGroupCubit
+    // threaded through too. HomeScreen already owns one long-lived instance;
+    // we just switch to it and tell it to open the sheet.
+    Navigator.of(context).pop(NotificationPopResult.openMyServices);
   }
 
   @override

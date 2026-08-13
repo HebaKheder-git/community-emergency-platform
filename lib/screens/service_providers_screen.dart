@@ -31,7 +31,8 @@ const String provider = 'provider'; // <-- confirmed with backend
 // website-redirect constant and its launcher have been removed.
 
 class ServiceProvidersScreen extends StatefulWidget {
-  const ServiceProvidersScreen({super.key});
+  final ValueNotifier<int>? openMyServicesSignal;
+  const ServiceProvidersScreen({super.key, this.openMyServicesSignal});
 
   @override
   State<ServiceProvidersScreen> createState() => _ServiceProvidersScreenState();
@@ -48,6 +49,7 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
   @override
   void initState() {
     super.initState();
+    widget.openMyServicesSignal?.addListener(_onOpenMyServicesSignal);
     WidgetsBinding.instance.addObserver(this);
     _cubit = ServicesCubit()
       ..loadFilters()
@@ -60,8 +62,13 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
     // _locationCubit = LocationCubit()..loadLocation();
   }
 
+  void _onOpenMyServicesSignal() {
+    if (mounted) _openMyServices();
+  }
+
   @override
   void dispose() {
+    widget.openMyServicesSignal?.removeListener(_onOpenMyServicesSignal);
     WidgetsBinding.instance.removeObserver(this);
     _cubit.close();
     //_bookingsCubit.close(); // NEW

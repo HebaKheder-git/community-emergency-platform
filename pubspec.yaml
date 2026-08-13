@@ -83,14 +83,15 @@ flutter:
     - assets/app_symbol_black.png
     - assets/app_symbol_red.png
     - assets/final_app_icon.png
+    - assets/app_main_symbol.png
 
 flutter_native_splash:
   color: "#FFFFFF"
-  image: assets/final_app_icon.png
+  image: assets/app_main_symbol.png
 
   android_12:
     color: "#FFFFFF"
-    image: assets/final_app_icon.png
+    image: assets/app_main_symbol.png
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
 

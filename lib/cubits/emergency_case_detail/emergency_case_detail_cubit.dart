@@ -61,7 +61,7 @@ class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
     if (current is! EmergencyCaseDetailLoaded) return;
     emit(current.copyWith(isResolving: true));
     try {
-      final updated = await _repository.resolveMyCase();
+      final updated = await _repository.resolveCase(current.caseDetail.id);
       emit(current.copyWith(
         caseDetail: current.caseDetail.copyWith(
           status: updated.status,
