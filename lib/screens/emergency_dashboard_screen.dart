@@ -32,6 +32,8 @@ import '../cubits/rescue_requests/rescue_requests_state.dart';
 import '../widgets/emergency_case_tile.dart';
 import '../widgets/emergency_status_widgets.dart';
 import 'emergency_case_detail_screen.dart';
+import '../cubits/emergency_status/emergency_status_cubit.dart';
+import '../cubits/emergency_status/emergency_status_state.dart';
 
 class EmergencyDashboardScreen extends StatelessWidget {
   const EmergencyDashboardScreen({super.key});
@@ -239,181 +241,163 @@ class _ReceivedRequestsViewState extends State<_ReceivedRequestsView> {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(state.message)));
         }
       },
-      child: BlocBuilder<RescueRequestsCubit, RescueRequestsState>(
-        builder: (context, state) {
-          // RescueRequestActionError is a transient state that's always
-          // immediately followed by `previous` again (see the cubit), so
-          // treat it the same as its wrapped list for rendering purposes.
-          final effective = state is RescueRequestActionError ? state.previous : state;
-
-          if (effective is RescueRequestsLoading || effective is RescueRequestsInitial) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (effective is RescueRequestsError) {
-            return _ErrorRetry(
-              message: effective.message,
-              onRetry: () => context.read<RescueRequestsCubit>().load(),
+      child: BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
+        bloc: context.read<EmergencyStatusCubit>(), // ✅ استخدم bloc: بدلاً من الاعتماد على context
+        builder: (context, statusState) {
+          // ✅ لا تعرض المحتوى حتى تصبح الحالة محملة
+          if (statusState is! EmergencyStatusLoaded) {
+            return const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                  Text('Checking your eligibility...'),
+                ],
+              ),
             );
           }
 
-          final loaded = effective as RescueRequestsLoaded;
-          return Column(
-            children: [
-              // NEW — the same New / In Progress / Capacity Reached /
-              // Finished / False Alarm / All chips the other three tabs
-              // use, so Received Requests filters by case status the same
-              // way instead of being limited to Pending/All only.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                child: EmergencyFilterChips(
-                  selected: loaded.filter,
-                  onChanged: (f) => context.read<RescueRequestsCubit>().load(
-                        filter: f,
-                        pendingOnly: loaded.pendingOnly,
-                      ),
-                ),
-              ),
-              // "Awaiting my response" stays a separate on/off toggle
-              // rather than a chip choice — it's a different axis from
-              // case status (a request can be pending on a case in any
-              // status), so it can be combined with any filter above.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                child: Row(
-                  children: [
-                    Transform.scale(
-                      scale: 0.85,
-                      child: Switch(
-                        value: loaded.pendingOnly,
-                        onChanged: (val) => context.read<RescueRequestsCubit>().load(
-                              filter: loaded.filter,
-                              pendingOnly: val,
-                            ),
-                        activeColor: Colors.white,
-                        activeTrackColor: AppColors.primaryRed,
-                        inactiveThumbColor: Colors.white,
-                        inactiveTrackColor: AppColors.borderGrey,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Text(
-                      'Awaiting my response only',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textGrey),
-                    ),
-                  ],
-                ),
-              ),
-              if (loaded.items.isEmpty)
-                const Expanded(child: _EmptyState(message: 'No requests right now.'))
-              else
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () => context.read<RescueRequestsCubit>().refresh(),
-                    child: ListView.separated(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: loaded.items.length + (loaded.meta.hasMore ? 1 : 0),
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        if (index >= loaded.items.length) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                          );
-                        }
-                        final case_ = loaded.items[index];
-                        final isResponding = loaded.respondingId == case_.id;
-                        final notification = case_.notification;
-                        final alreadyResponded = notification?.isResponded ?? false;
-                        // CHANGED (bug fix) — this used to only check
-                        // `isResponded`, so a request you never responded
-                        // to but whose case has since resolved (or hit
-                        // capacity) still showed live Accept/Reject
-                        // buttons on a case that can no longer actually be
-                        // joined. Reuses the same `canJoin` rule the rest
-                        // of the app already uses for this — closed,
-                        // capacity-reached, or (redundantly, but harmless)
-                        // already-yours cases just fall through to the
-                        // plain chevron instead.
-                        final canRespond = !alreadyResponded && EmergencyActionRules.canJoin(case_, null);
-                        return EmergencyCaseTile(
-                          caseData: case_,
-                          onTap: () {
-                            final cubit = context.read<RescueRequestsCubit>();
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => EmergencyCaseDetailScreen(
-                                  emergencyId: case_.id,
-                                  markAsRead: true, // uses the rescue-requests
-                                  // detail endpoint so opening it marks the
-                                  // notification read, per Yosef's note.
-                                ),
-                              ),
-                            ).then((_) => cubit.refresh());
-                          },
-                          trailing: isResponding
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : alreadyResponded
-                                  ? _ResponseTag(response: notification!.response)
-                                  : !canRespond
-                                      ? null // falls back to EmergencyCaseTile's default chevron
-                                      : SizedBox(
-                                          width: 96,
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              SizedBox(
-                                                width: double.infinity,
-                                                height: 32,
-                                                child: ElevatedButton(
-                                                  onPressed: () =>
-                                                      context.read<RescueRequestsCubit>().accept(case_.id),
-                                                  style: ElevatedButton.styleFrom(
-                                                    backgroundColor: const Color(0xFF27AE60),
-                                                    foregroundColor: Colors.white,
-                                                    elevation: 0,
-                                                    padding: EdgeInsets.zero,
-                                                    shape: RoundedRectangleBorder(
-                                                        borderRadius: BorderRadius.circular(9)),
-                                                    textStyle: const TextStyle(
-                                                        fontSize: 12, fontWeight: FontWeight.w700),
-                                                  ),
-                                                  child: const Text('Accept'),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 6),
-                                              SizedBox(
-                                                width: double.infinity,
-                                                height: 32,
-                                                child: OutlinedButton(
-                                                  onPressed: () =>
-                                                      context.read<RescueRequestsCubit>().reject(case_.id),
-                                                  style: OutlinedButton.styleFrom(
-                                                    foregroundColor: Colors.redAccent,
-                                                    side: const BorderSide(color: Colors.redAccent, width: 1.3),
-                                                    padding: EdgeInsets.zero,
-                                                    shape: RoundedRectangleBorder(
-                                                        borderRadius: BorderRadius.circular(9)),
-                                                    textStyle: const TextStyle(
-                                                        fontSize: 12, fontWeight: FontWeight.w700),
-                                                  ),
-                                                  child: const Text('Reject'),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                        );
-                      },
+          final activeStatus = statusState.status;
+
+          // ✅ بعد التحميل، اعرض قائمة الطلبات مع الأزرار الصحيحة
+          return BlocBuilder<RescueRequestsCubit, RescueRequestsState>(
+            builder: (context, state) {
+              final effective = state is RescueRequestActionError ? state.previous : state;
+
+              if (effective is RescueRequestsLoading || effective is RescueRequestsInitial) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (effective is RescueRequestsError) {
+                return _ErrorRetry(
+                  message: effective.message,
+                  onRetry: () => context.read<RescueRequestsCubit>().load(),
+                );
+              }
+
+              final loaded = effective as RescueRequestsLoaded;
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                    child: EmergencyFilterChips(
+                      selected: loaded.filter,
+                      onChanged: (f) => context.read<RescueRequestsCubit>().load(filter: f),
                     ),
                   ),
-                ),
-            ],
+                  if (loaded.items.isEmpty)
+                    const Expanded(child: _EmptyState(message: 'No requests right now.'))
+                  else
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: () => context.read<RescueRequestsCubit>().refresh(),
+                        child: ListView.separated(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                          itemCount: loaded.items.length + (loaded.meta.hasMore ? 1 : 0),
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            if (index >= loaded.items.length) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                              );
+                            }
+                            final case_ = loaded.items[index];
+                            final isResponding = loaded.respondingId == case_.id;
+                            final notification = case_.notification;
+                            final alreadyResponded = notification?.isResponded ?? false;
+
+                            // ✅ استخدم activeStatus هنا (محمّل)
+                            final canRespond = !alreadyResponded &&
+                                EmergencyActionRules.canJoin(case_, activeStatus);
+
+                            return EmergencyCaseTile(
+                              caseData: case_,
+                              onTap: () {
+                                final cubit = context.read<RescueRequestsCubit>();
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => EmergencyCaseDetailScreen(
+                                      emergencyId: case_.id,
+                                      markAsRead: true,
+                                    ),
+                                  ),
+                                ).then((_) => cubit.refresh());
+                              },
+                              trailing: isResponding
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : alreadyResponded
+                                      ? _ResponseTag(response: notification!.response)
+                                      : !canRespond
+                                          ? null
+                                          : SizedBox(
+                                              width: 96,
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  SizedBox(
+                                                    width: double.infinity,
+                                                    height: 32,
+                                                    child: ElevatedButton(
+                                                      onPressed: () async {
+                                                        await context.read<RescueRequestsCubit>().accept(case_.id);
+                                                        if (context.mounted) {
+                                                          await context.read<EmergencyStatusCubit>().fetch();
+                                                        }
+                                                      },
+                                                      style: ElevatedButton.styleFrom(
+                                                        backgroundColor: const Color(0xFF27AE60),
+                                                        foregroundColor: Colors.white,
+                                                        elevation: 0,
+                                                        padding: EdgeInsets.zero,
+                                                        shape: RoundedRectangleBorder(
+                                                            borderRadius: BorderRadius.circular(9)),
+                                                        textStyle: const TextStyle(
+                                                            fontSize: 12, fontWeight: FontWeight.w700),
+                                                      ),
+                                                      child: const Text('Accept'),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  SizedBox(
+                                                    width: double.infinity,
+                                                    height: 32,
+                                                    child: OutlinedButton(
+                                                      onPressed: () async {
+                                                        await context.read<RescueRequestsCubit>().reject(case_.id);
+                                                        if (context.mounted) {
+                                                          await context.read<EmergencyStatusCubit>().fetch();
+                                                        }
+                                                      },
+                                                      style: OutlinedButton.styleFrom(
+                                                        foregroundColor: Colors.redAccent,
+                                                        side: const BorderSide(color: Colors.redAccent, width: 1.3),
+                                                        padding: EdgeInsets.zero,
+                                                        shape: RoundedRectangleBorder(
+                                                            borderRadius: BorderRadius.circular(9)),
+                                                        textStyle: const TextStyle(
+                                                            fontSize: 12, fontWeight: FontWeight.w700),
+                                                      ),
+                                                      child: const Text('Reject'),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           );
         },
       ),

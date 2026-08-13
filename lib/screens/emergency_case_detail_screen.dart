@@ -15,6 +15,8 @@ import '../cubits/emergency_case_detail/emergency_case_detail_cubit.dart';
 import '../cubits/emergency_case_detail/emergency_case_detail_state.dart';
 import '../widgets/emergency_status_widgets.dart';
 import '../widgets/primary_button.dart';
+import '../cubits/emergency_status/emergency_status_cubit.dart';
+import '../cubits/emergency_status/emergency_status_state.dart';
 
 class EmergencyCaseDetailScreen extends StatelessWidget {
   final int emergencyId;
@@ -39,9 +41,16 @@ class EmergencyCaseDetailScreen extends StatelessWidget {
   }
 }
 
-class _CaseDetailView extends StatelessWidget {
+
+class _CaseDetailView extends StatefulWidget {
   final int emergencyId;
   const _CaseDetailView({required this.emergencyId});
+
+  @override
+  State<_CaseDetailView> createState() => _CaseDetailViewState();
+}
+class _CaseDetailViewState extends State<_CaseDetailView> {
+  bool _hasResolvedAsParticipant = false;
 
   @override
   Widget build(BuildContext context) {
@@ -56,63 +65,68 @@ class _CaseDetailView extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: AppColors.textDark),
         ),
       ),
-      body: BlocBuilder<EmergencyCaseDetailCubit, EmergencyCaseDetailState>(
-        builder: (context, state) {
-          if (state is EmergencyCaseDetailLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state is EmergencyCaseDetailError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      state.message,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppColors.textGrey),
-                    ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () => context.read<EmergencyCaseDetailCubit>().load(emergencyId),
-                      child: const Text('Retry'),
-                    ),
-                  ],
-                ),
+      body: BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
+        bloc: context.read<EmergencyStatusCubit>(),
+        builder: (context, statusState) {
+          // ✅ انتظر تحميل الحالة
+          if (statusState is! EmergencyStatusLoaded) {
+            return const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                ],
               ),
             );
           }
 
-          final loaded = state as EmergencyCaseDetailLoaded;
-          final case_ = loaded.caseDetail;
-          // CHANGED — reverted the "hide once myParticipation.isResolvedByUser
-          // is true" attempt from before. Confirmed against a real response
-          // (see EmergencyCaseDetailCubit.resolve) that
-          // POST /emergency/cases/{id}/resolve never returns anything
-          // participation-specific, so there was no reliable signal to
-          // hide the button with — it would have just stayed hidden-never,
-          // i.e. done nothing. Back to the simple rule: a participant can
-          // act as long as the case itself isn't closed yet (closing
-          // fully requires every participant to have resolved, which this
-          // client has no way to detect per-person anyway).
-          final canAct = !case_.isClosed &&
-              (case_.userRelation.isCreator || case_.userRelation.isParticipant);
-          final canRetry = case_.userRelation.isCreator && EmergencyActionRules.canRetry(case_);
-          final isLastAttempt = canRetry && EmergencyActionRules.isLastRetryAttempt(case_);
-          // NEW — this case was opened from Received Requests and hasn't
-          // been responded to yet: `case_.notification` only comes back
-          // populated on that endpoint (see EmergencyCaseDetailCubit.load's
-          // `markAsRead`). Also runs the same `canJoin` check Received
-          // Requests' list view uses, so these buttons don't stay live on
-          // a request whose case has since closed or filled up.
-          final canRespond = case_.notification != null &&
-              !case_.notification!.isResponded &&
-              EmergencyActionRules.canJoin(case_, null);
+          final activeStatus = statusState.status;
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
-            children: [
+          // ✅ الآن اعرض تفاصيل الحالة
+          return BlocBuilder<EmergencyCaseDetailCubit, EmergencyCaseDetailState>(
+            builder: (context, state) {
+              if (state is EmergencyCaseDetailLoading) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (state is EmergencyCaseDetailError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          state.message,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: AppColors.textGrey),
+                        ),
+                        const SizedBox(height: 16),
+                        TextButton(
+                          onPressed: () => context.read<EmergencyCaseDetailCubit>().load(widget.emergencyId),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              final loaded = state as EmergencyCaseDetailLoaded;
+              final case_ = loaded.caseDetail;
+
+              final canAct = !case_.isClosed &&
+                  (case_.userRelation.isCreator || case_.userRelation.isParticipant);
+              final canRetry = case_.userRelation.isCreator && EmergencyActionRules.canRetry(case_);
+              final isLastAttempt = canRetry && EmergencyActionRules.isLastRetryAttempt(case_);
+
+              final canRespond = case_.notification != null &&
+                  !case_.notification!.isResponded &&
+                  EmergencyActionRules.canJoin(case_, activeStatus);
+
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+                children: [
               if (case_.isFalseAlarm)
                 _Banner(
                   color: Colors.grey.shade600,
@@ -238,39 +252,56 @@ class _CaseDetailView extends StatelessWidget {
                       ),
                     ),
                   ),
-                PrimaryButton(
-                  label: loaded.isResolving
-                      ? 'Resolving…'
-                      : (case_.userRelation.isCreator ? 'Mark as Resolved' : 'Mark My Part as Done'),
-                  enabled: !loaded.isResolving,
-                  // CHANGED — this used to just fire-and-forget
-                  // `resolve()`. For the CREATOR, the case closing was
-                  // visible feedback enough (the whole section disappears).
-                  // For a PARTICIPANT, nothing on screen changes either way
-                  // — the case stays open until everyone's resolved, and
-                  // (confirmed above) the response carries nothing to
-                  // reflect that *your* part specifically went through. So
-                  // this now shows a toast either way: the backend's own
-                  // confirmation on success, or the real error message
-                  // (e.g. if you'd already resolved and tap again) on
-                  // failure — instead of the tap visibly doing nothing.
-                  onPressed: () async {
-                    try {
-                      await context.read<EmergencyCaseDetailCubit>().resolve();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Your resolution has been recorded.')),
-                        );
+                // creator button
+                if (case_.userRelation.isCreator)
+                  PrimaryButton(
+                    label: loaded.isResolving ? 'Resolving…' : 'Mark as Resolved',
+                    enabled: !loaded.isResolving,
+                    onPressed: () async {
+                      try {
+                        await context.read<EmergencyCaseDetailCubit>().resolveMine();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('The case has been resolved.')),
+                          );
+                          await context.read<EmergencyStatusCubit>().fetch();
+                        }
+                      } on ApiException catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(e.message)),
+                          );
+                        }
                       }
-                    } on ApiException catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(e.message)),
-                        );
+                    },
+                  ),
+              
+                // participant button
+                if (case_.userRelation.isParticipant && !_hasResolvedAsParticipant &&
+                    case_.myParticipation?.isResolvedByUser != true) // do not show if participated 
+                  PrimaryButton(
+                    label: loaded.isResolving ? 'Resolving…' : 'Mark My Part as Done',
+                    enabled: !loaded.isResolving,
+                    onPressed: () async {
+                      try {
+                        await context.read<EmergencyCaseDetailCubit>().resolveAsParticipant();
+                        if (context.mounted) {
+                          await context.read<EmergencyStatusCubit>().fetch();
+                        }
+                      } on ApiException catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(e.message)),
+                          );
+                        }
                       }
-                    }
-                  },
-                ),
+                      if (mounted) {
+                          setState(() {
+                            _hasResolvedAsParticipant = true;
+                          });
+                      }
+                    },
+                  ),
               ],
 
               // NEW — Accept/Reject for a still-pending received request,
@@ -282,7 +313,12 @@ class _CaseDetailView extends StatelessWidget {
                   child: ElevatedButton.icon(
                     onPressed: loaded.respondingAction != null
                         ? null
-                        : () => context.read<EmergencyCaseDetailCubit>().accept(),
+                        : () async { 
+                          await context.read<EmergencyCaseDetailCubit>().accept(); 
+                          if (context.mounted) {
+                            await context.read<EmergencyStatusCubit>().fetch();
+                          }
+                        },
                     icon: loaded.respondingAction == 'accept'
                         ? const SizedBox(
                             width: 16,
@@ -306,8 +342,13 @@ class _CaseDetailView extends StatelessWidget {
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: loaded.respondingAction != null
-                        ? null
-                        : () => context.read<EmergencyCaseDetailCubit>().reject(),
+                    ? null
+                    : () async {
+                        await context.read<EmergencyCaseDetailCubit>().reject();
+                        if (context.mounted) {
+                          await context.read<EmergencyStatusCubit>().fetch();
+                        }
+                      },
                     icon: loaded.respondingAction == 'reject'
                         ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.cancel_outlined),
@@ -323,12 +364,15 @@ class _CaseDetailView extends StatelessWidget {
                 ),
               ],
             ],
+              );
+            },
           );
         },
       ),
     );
   }
 }
+
 
 class _InfoRow extends StatelessWidget {
   final IconData icon;

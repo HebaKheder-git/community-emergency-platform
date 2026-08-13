@@ -13,6 +13,7 @@ import 'theme/app_theme.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'core/fcm_service.dart';
+import 'cubits/emergency_status/emergency_status_cubit.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +38,7 @@ class EmergencyAuthApp extends StatefulWidget {
   static final TrustVerificationCubit trustVerificationCubit =
       TrustVerificationCubit();
   static final AuthCubit authCubit = AuthCubit();
+  static final EmergencyStatusCubit emergencyStatusCubit = EmergencyStatusCubit();
 
   @override
   State<EmergencyAuthApp> createState() => _EmergencyAuthAppState();
@@ -79,6 +81,7 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
 
     await EmergencyAuthApp.authCubit.fetchMe();
     await EmergencyAuthApp.trustVerificationCubit.loadMine();
+    await EmergencyAuthApp.emergencyStatusCubit.fetch();
 
     // KNOWN LIMITATION: if fetchMe() comes back with AuthStatus.failure
     // here (token was revoked server-side while backgrounded), we don't
@@ -115,6 +118,8 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
     // actually authenticated.
     await EmergencyAuthApp.trustVerificationCubit.loadMine();
 
+    await EmergencyAuthApp.emergencyStatusCubit.fetch();
+
     // Cold-start path for chat notifications: the user already has a
     // valid session (e.g. reopened the app after being fully closed), so
     // start listening for home-group chat messages now rather than only
@@ -137,6 +142,9 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
          BlocProvider<TrustVerificationCubit>.value(
            value: EmergencyAuthApp.trustVerificationCubit,
          ),
+         BlocProvider<EmergencyStatusCubit>.value(
+          value: EmergencyAuthApp.emergencyStatusCubit,
+        ),
        ],
        child: MaterialApp(
               title: 'Soteria – Emergency Response',

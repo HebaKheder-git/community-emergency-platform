@@ -122,7 +122,6 @@ class EmergencyRepository {
   Future<EmergencyPaginatedResponse> getRescueRequests({
     String? status,
     String? statusGroup,
-    bool? pending,
     int page = 1,
     int perPage = 15,
   }) =>
@@ -132,7 +131,6 @@ class EmergencyRepository {
         statusGroup: statusGroup,
         page: page,
         perPage: perPage,
-        extra: {if (pending != null) 'pending': pending ? 1 : 0},
       );
 
   /// Side effect (per Yosef): opening this marks the notification as read.

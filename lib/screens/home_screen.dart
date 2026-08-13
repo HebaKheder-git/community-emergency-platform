@@ -99,7 +99,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   // NEW — decide whether the SOS button or the active-case card shows,
   // and back the active-case card itself.
-  final EmergencyStatusCubit _statusCubit = EmergencyStatusCubit();
   final EmergencyReportCubit _reportCubit = EmergencyReportCubit();
   final BookingsCubit _bookingsCubit = BookingsCubit();
 
@@ -159,7 +158,6 @@ class _HomeScreenState extends State<HomeScreen>
     _groupCubit.close();
     _notificationCubit.close();
     _profileCubit.close();
-    _statusCubit.close(); // NEW
     _reportCubit.close(); // NEW
     _bookingsCubit.close();
     _openMyServicesSignal.dispose();
@@ -173,7 +171,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// status elsewhere (returning from Report Emergency, the dashboard, or
   /// a case detail screen).
   void _refreshEmergencyStatus() {
-    _statusCubit.fetch();
+    context.read<EmergencyStatusCubit>().fetch(); 
     _reportCubit.loadMyCase();
   }
 
@@ -356,7 +354,6 @@ class _HomeScreenState extends State<HomeScreen>
                         const Spacer(),
                         // NEW — emergency status button, next to the bell.
                         BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
-                          bloc: _statusCubit,
                           builder: (context, statusState) {
                             final hasActive = statusState is EmergencyStatusLoaded &&
                                 statusState.status.hasActiveEmergency;
@@ -406,7 +403,6 @@ class _HomeScreenState extends State<HomeScreen>
 
                   // ── Instruction text ─────────────────────────────────────
                   BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
-                    bloc: _statusCubit,
                     builder: (context, statusState) {
                       final hasActive = statusState is EmergencyStatusLoaded && statusState.status.hasActiveEmergency;
                       if (hasActive) return const SizedBox.shrink();
@@ -448,7 +444,6 @@ class _HomeScreenState extends State<HomeScreen>
                       // that decides, based on /emergency/my-active-status,
                       // whether to show the SOS button at all.
                       child: BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
-                        bloc: _statusCubit,
                         builder: (context, statusState) {
                           if (statusState is EmergencyStatusInitial ||
                               statusState is EmergencyStatusLoading) {
@@ -509,7 +504,6 @@ class _HomeScreenState extends State<HomeScreen>
 
                   // ── Available for emergency alert toggle ─────────────────
                   BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
-                    bloc: _statusCubit,
                     builder: (context, statusState) {
                       final hasActive = statusState is EmergencyStatusLoaded && statusState.status.hasActiveEmergency;
                       if (hasActive) return const SizedBox.shrink();
@@ -641,8 +635,7 @@ class _HomeScreenState extends State<HomeScreen>
       providers: [
         BlocProvider.value(value: _groupCubit),
         BlocProvider.value(value: _notificationCubit),
-        BlocProvider.value(value: _profileCubit),
-        BlocProvider.value(value: _statusCubit), // NEW
+        BlocProvider.value(value: _profileCubit),// NEW
         BlocProvider.value(value: _reportCubit), // NEW
         BlocProvider.value(value: _bookingsCubit),
       ],
@@ -666,7 +659,7 @@ class _HomeScreenState extends State<HomeScreen>
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(state.message)),
             );
-            _statusCubit.fetch();
+            context.read<EmergencyStatusCubit>().fetch();
           }
         },
         child: PopScope<Object?>(

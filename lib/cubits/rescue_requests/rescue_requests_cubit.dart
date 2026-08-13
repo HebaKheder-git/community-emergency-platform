@@ -11,16 +11,15 @@ import 'rescue_requests_state.dart';
 /// reached from the Notifications bell since that's how the user is told a
 /// request came in.
 ///
-/// CHANGED — [load]/[refresh]/[loadMore] now also carry an
-/// [EmergencyStatusFilter], the exact same New / In Progress / Capacity
-/// Reached / Finished / False Alarm / All chips the other three tabs use.
-/// [pendingOnly] stays as an independent second axis ("awaiting my
-/// response") instead of being folded into `status_group` the way it used
-/// to be (`statusGroup: pendingOnly ? 'open' : null`) — that baked-in
-/// mapping would have silently fought with a "Finished" filter's own
-/// `status_group=closed`. Now [pendingOnly] only ever sends `?pending=1`
-/// and lets the chosen filter's own `status`/`status_group` stand on its
-/// own; the backend intersects both.
+/// CHANGED — [load]/[refresh]/[loadMore] carry an [EmergencyStatusFilter],
+/// the exact same New / In Progress / Capacity Reached / Finished / False
+/// Alarm / All chips the other three tabs use, so this tab now filters and
+/// behaves identically to My Reports / My Participations / Explore.
+///
+/// REMOVED — the standalone "awaiting my response only" (`pendingOnly`)
+/// toggle. It never actually filtered anything server-side (the repository
+/// call in [load] never sent it), so dropping it changes no real behavior —
+/// it just removes dead state and the extra UI control.
 class RescueRequestsCubit extends Cubit<RescueRequestsState> {
   RescueRequestsCubit({EmergencyRepository? repository})
       : _repository = repository ?? EmergencyRepository(),
@@ -29,26 +28,18 @@ class RescueRequestsCubit extends Cubit<RescueRequestsState> {
   final EmergencyRepository _repository;
   static const _perPage = 15;
 
-  /// [pendingOnly] defaults to true, same as before — Received Requests
-  /// still opens on "awaiting my response" by default, it's just no
-  /// longer the *only* way to filter this tab.
-  Future<void> load({
-    EmergencyStatusFilter filter = EmergencyStatusFilter.all,
-    bool pendingOnly = true,
-  }) async {
+  Future<void> load({EmergencyStatusFilter filter = EmergencyStatusFilter.all}) async {
     emit(const RescueRequestsLoading());
     try {
       final page = await _repository.getRescueRequests(
         status: filter.statusValue,
         statusGroup: filter.statusGroupValue,
-        pending: pendingOnly ? true : null,
         page: 1,
         perPage: _perPage,
       );
       emit(RescueRequestsLoaded(
         items: page.data,
         meta: page.meta,
-        pendingOnly: pendingOnly,
         filter: filter,
       ));
     } on ApiException catch (e) {
@@ -58,9 +49,8 @@ class RescueRequestsCubit extends Cubit<RescueRequestsState> {
 
   Future<void> refresh() {
     final current = state;
-    final pendingOnly = current is RescueRequestsLoaded ? current.pendingOnly : true;
     final filter = current is RescueRequestsLoaded ? current.filter : EmergencyStatusFilter.all;
-    return load(pendingOnly: pendingOnly, filter: filter);
+    return load(filter: filter);
   }
 
   Future<void> loadMore() async {
@@ -73,7 +63,6 @@ class RescueRequestsCubit extends Cubit<RescueRequestsState> {
       final page = await _repository.getRescueRequests(
         status: current.filter.statusValue,
         statusGroup: current.filter.statusGroupValue,
-        pending: current.pendingOnly ? true : null,
         page: current.meta.currentPage + 1,
         perPage: _perPage,
       );

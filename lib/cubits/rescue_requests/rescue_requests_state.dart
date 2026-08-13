@@ -21,8 +21,7 @@ class RescueRequestsLoading extends RescueRequestsState {
 class RescueRequestsLoaded extends RescueRequestsState {
   final List<EmergencyCase> items;
   final PaginationMeta meta;
-  final bool pendingOnly;
-  final EmergencyStatusFilter filter; // NEW
+  final EmergencyStatusFilter filter;
   final bool isLoadingMore;
   /// id of the request currently being accepted/rejected, if any — lets the
   /// UI show a spinner on just that row's buttons instead of the whole list.
@@ -30,8 +29,7 @@ class RescueRequestsLoaded extends RescueRequestsState {
   const RescueRequestsLoaded({
     required this.items,
     required this.meta,
-    required this.pendingOnly,
-    this.filter = EmergencyStatusFilter.all, // NEW
+    this.filter = EmergencyStatusFilter.all,
     this.isLoadingMore = false,
     this.respondingId,
   });
@@ -39,8 +37,7 @@ class RescueRequestsLoaded extends RescueRequestsState {
   RescueRequestsLoaded copyWith({
     List<EmergencyCase>? items,
     PaginationMeta? meta,
-    bool? pendingOnly,
-    EmergencyStatusFilter? filter, // NEW
+    EmergencyStatusFilter? filter,
     bool? isLoadingMore,
     int? respondingId,
     bool clearRespondingId = false,
@@ -48,14 +45,13 @@ class RescueRequestsLoaded extends RescueRequestsState {
       RescueRequestsLoaded(
         items: items ?? this.items,
         meta: meta ?? this.meta,
-        pendingOnly: pendingOnly ?? this.pendingOnly,
-        filter: filter ?? this.filter, // NEW
+        filter: filter ?? this.filter,
         isLoadingMore: isLoadingMore ?? this.isLoadingMore,
         respondingId: clearRespondingId ? null : (respondingId ?? this.respondingId),
       );
 
   @override
-  List<Object?> get props => [items, meta, pendingOnly, filter, isLoadingMore, respondingId];
+  List<Object?> get props => [items, meta, filter, isLoadingMore, respondingId];
 }
 
 class RescueRequestsError extends RescueRequestsState {

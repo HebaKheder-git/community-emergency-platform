@@ -46,7 +46,7 @@ String emergencyStatusLabel(String status) {
     case 'resolved':
       return 'Resolved';
     case 'false':
-      return 'False Alarm';
+      return 'Cancelled by Admin'; // CHANGED — was 'False Alarm'
     default:
       return status.isEmpty ? 'Unknown' : status;
   }

@@ -56,25 +56,65 @@ class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
   /// "nothing happens": there was no failure feedback at all, silently or
   /// otherwise; the tap could have failed and the button would still just
   /// sit there unchanged with no indication why.
-  Future<void> resolve() async {
-    final current = state;
-    if (current is! EmergencyCaseDetailLoaded) return;
-    emit(current.copyWith(isResolving: true));
-    try {
-      final updated = await _repository.resolveCase(current.caseDetail.id);
-      emit(current.copyWith(
-        caseDetail: current.caseDetail.copyWith(
-          status: updated.status,
-          isClosed: updated.isClosed,
-          closedAt: updated.closedAt,
-        ),
-        isResolving: false,
-      ));
-    } on ApiException {
-      emit(current.copyWith(isResolving: false));
-      rethrow; // NEW — lets the UI show the real error instead of nothing.
-    }
+ // Future<void> resolve() async {
+ //   final current = state;
+ //   if (current is! EmergencyCaseDetailLoaded) return;
+ //   emit(current.copyWith(isResolving: true));
+ //   try {
+ //     final updated = await _repository.resolveCase(current.caseDetail.id);
+ //     emit(current.copyWith(
+ //       caseDetail: current.caseDetail.copyWith(
+ //         status: updated.status,
+ //         isClosed: updated.isClosed,
+ //         closedAt: updated.closedAt,
+ //       ),
+ //       isResolving: false,
+ //     ));
+ //   } on ApiException {
+ //     emit(current.copyWith(isResolving: false));
+ //     rethrow; // NEW — lets the UI show the real error instead of nothing.
+ //   }
+ // }
+
+
+ /// للمُنشِئ – إغلاق الحالة نهائياً
+Future<void> resolveMine() async {
+  final current = state;
+  if (current is! EmergencyCaseDetailLoaded) return;
+  emit(current.copyWith(isResolving: true));
+  try {
+    final updated = await _repository.resolveMyCase();
+    final mergedCase = current.caseDetail.copyWith(
+      status: updated.status,
+      isClosed: updated.isClosed,
+      closedAt: updated.closedAt,
+    );
+    emit(current.copyWith(caseDetail: mergedCase, isResolving: false));
+  } on ApiException catch (e) {
+    emit(current.copyWith(isResolving: false));
+    rethrow;
   }
+}
+
+Future<void> resolveAsParticipant() async {
+  final current = state;
+  if (current is! EmergencyCaseDetailLoaded) return;
+
+  emit(current.copyWith(isResolving: true));
+  try {
+    final updated = await _repository.resolveCase(current.caseDetail.id);
+    final mergedCase = current.caseDetail.copyWith(
+      status: updated.status,           //'in_progress'
+      isClosed: updated.isClosed,       // false
+      closedAt: updated.closedAt,       // null
+      myParticipation: updated.myParticipation, 
+    );
+    emit(current.copyWith(caseDetail: mergedCase, isResolving: false));
+  } on ApiException catch (e) {
+    emit(current.copyWith(isResolving: false));
+    rethrow;
+  }
+}
 
   /// NEW
   ///

@@ -18,6 +18,7 @@ import '../cubits/emergency_report/emergency_report_state.dart'; // CHANGED — 
 import 'location_picker_sheet.dart';
 import 'emergency_submitted_dialog.dart';
 import 'home_screen.dart';
+import '../cubits/emergency_status/emergency_status_cubit.dart';
 
 /// CHANGED — now just a thin wrapper that creates the Cubit and hands off
 /// to [_ReportEmergencyView]. Everything that needs to *read* the Cubit
@@ -148,20 +149,27 @@ class _ReportEmergencyViewState extends State<_ReportEmergencyView> {
   // parameter names (`lat`, `lng`) that don't match the real
   // EmergencyReportCubit API. It now calls the actual `submitSos(...)`
   // method with the actual parameter names.
-  void _submitReport() {
+  Future<void> _submitReport() async {
     if (!_canSubmit || _location == null) return;
     final cubit = context.read<EmergencyReportCubit>();
     if (cubit.state is EmergencyReportSubmitting) return;
 
-    cubit.submitSos(
-      caseType: _caseTypeValue,
-      locationLat: _location!.latitude,
-      locationLng: _location!.longitude,
-      severity: _selectedSeverity?.apiValue,
-      customText: _noteController.text,
-    );
-  }
+    try {
+      await cubit.submitSos(
+        caseType: _caseTypeValue,
+        locationLat: _location!.latitude,
+        locationLng: _location!.longitude,
+        severity: _selectedSeverity?.apiValue,
+        customText: _noteController.text,
+      );
 
+      if (mounted) {
+      await context.read<EmergencyStatusCubit>().fetch();
+      }
+    } catch (e) { 
+      //unexpected error, will be handled by BlocListener below
+    }
+  }
   @override
   Widget build(BuildContext context) {
     return BlocListener<EmergencyReportCubit, EmergencyReportState>(
