@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// A 3-step horizontal stepper matching the Figma design:
+/// A 2-step horizontal stepper matching the Figma design:
 /// - Completed steps  → filled red circle with a white checkmark
 /// - Active step      → outlined red circle with the step number in red
 /// - Future steps     → outlined grey circle with the step number in grey
@@ -13,7 +13,7 @@ class VerificationStepIndicator extends StatelessWidget {
   const VerificationStepIndicator({
     super.key,
     required this.currentStep,
-    this.totalSteps = 3,
+    this.totalSteps = 2,
   });
 
   @override

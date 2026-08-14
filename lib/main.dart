@@ -14,6 +14,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'core/fcm_service.dart';
 import 'cubits/emergency_status/emergency_status_cubit.dart';
+import 'cubits/availability/availability_cubit.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +40,7 @@ class EmergencyAuthApp extends StatefulWidget {
       TrustVerificationCubit();
   static final AuthCubit authCubit = AuthCubit();
   static final EmergencyStatusCubit emergencyStatusCubit = EmergencyStatusCubit();
+  static final AvailabilityCubit availabilityCubit = AvailabilityCubit(); // NEW
 
   @override
   State<EmergencyAuthApp> createState() => _EmergencyAuthAppState();
@@ -82,6 +84,7 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
     await EmergencyAuthApp.authCubit.fetchMe();
     await EmergencyAuthApp.trustVerificationCubit.loadMine();
     await EmergencyAuthApp.emergencyStatusCubit.fetch();
+    await EmergencyAuthApp.availabilityCubit.loadAvailability();
 
     // KNOWN LIMITATION: if fetchMe() comes back with AuthStatus.failure
     // here (token was revoked server-side while backgrounded), we don't
@@ -120,6 +123,8 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
 
     await EmergencyAuthApp.emergencyStatusCubit.fetch();
 
+    await EmergencyAuthApp.availabilityCubit.loadAvailability(); 
+
     // Cold-start path for chat notifications: the user already has a
     // valid session (e.g. reopened the app after being fully closed), so
     // start listening for home-group chat messages now rather than only
@@ -144,6 +149,9 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
          ),
          BlocProvider<EmergencyStatusCubit>.value(
           value: EmergencyAuthApp.emergencyStatusCubit,
+        ),
+        BlocProvider<AvailabilityCubit>.value( // NEW
+          value: EmergencyAuthApp.availabilityCubit,
         ),
        ],
        child: MaterialApp(

@@ -36,6 +36,8 @@ import 'emergency_dashboard_screen.dart';
 import 'emergency_case_detail_screen.dart';
 import '../core/emergency_action_rules.dart';
 import '../cubits/bookings/bookings_cubit.dart';
+import '../cubits/availability/availability_cubit.dart';
+import '../cubits/availability/availability_state.dart';
 
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -83,7 +85,6 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   // ── State ──────────────────────────────────────────────────────────────────
   int _selectedNavIndex = 0;
-  bool _availableForAlert = true;
   bool _isSosPressing = false;
 
   /// Set to true whenever a new message arrives from another participant.
@@ -505,47 +506,56 @@ class _HomeScreenState extends State<HomeScreen>
                   // ── Available for emergency alert toggle ─────────────────
                   BlocBuilder<EmergencyStatusCubit, EmergencyStatusState>(
                     builder: (context, statusState) {
-                      final hasActive = statusState is EmergencyStatusLoaded && statusState.status.hasActiveEmergency;
+                      final hasActive = statusState is EmergencyStatusLoaded &&
+                          statusState.status.hasActiveEmergency;
                       if (hasActive) return const SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 16,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Available for emergency alert',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textDark,
+
+                      return BlocBuilder<AvailabilityCubit, AvailabilityState>(
+                        builder: (context, availabilityState) {
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 12, // was 16 — tighter, more subtle
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Available for emergency alert',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textDark,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  Transform.scale(
+                                    scale: 0.75, // was 1.1 — smaller, more elegant
+                                    child: Switch(
+                                      value: availabilityState.isAvailable,
+                                      onChanged: availabilityState.isBusy
+                                          ? null
+                                          : (_) => context
+                                              .read<AvailabilityCubit>()
+                                              .toggleAvailability(),
+                                      activeColor: Colors.white,
+                                      activeTrackColor: AppColors.primaryRed,
+                                      inactiveThumbColor: Colors.white,
+                                      inactiveTrackColor: AppColors.borderGrey,
+                                      thumbColor: WidgetStateProperty.all(Colors.white),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Transform.scale(
-                                scale: 1.1,
-                                child: Switch(
-                                  value: _availableForAlert,
-                                  onChanged: (val) =>
-                                      setState(() => _availableForAlert = val),
-                                  activeColor: Colors.white,
-                                  activeTrackColor: AppColors.primaryRed,
-                                  inactiveThumbColor: Colors.white,
-                                  inactiveTrackColor: AppColors.borderGrey,
-                                  thumbColor: WidgetStateProperty.all(Colors.white),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
