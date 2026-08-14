@@ -6,6 +6,10 @@
 ///
 /// ASSUMPTION: a freshly created booking starts as `pending` — this isn't
 /// stated anywhere in the collection, please confirm with Yosef.
+ 
+import '../core/server_time.dart' show parseServerDateTime;
+ 
+
 enum BookingStatus { pending, approved, rejected, completed, cancelled, unknown }
 
 BookingStatus bookingStatusFromString(String? raw) {
@@ -152,6 +156,6 @@ class Booking {
 
   static DateTime? _asDate(dynamic v) {
     if (v == null) return null;
-    return DateTime.tryParse(v.toString());
+    return parseServerDateTime(v.toString());
   }
 }

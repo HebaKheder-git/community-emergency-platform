@@ -10,6 +10,10 @@
 /// `.message.sent` payload, which has the same "member" shape (id, name,
 /// avatar, last_seen_at, is_online) — a reasonable bet, but please
 /// double check against a real response.
+
+import '../core/server_time.dart' show parseServerDateTime;
+
+
 class GroupMember {
   final int id;
   final String name;
@@ -34,7 +38,7 @@ class GroupMember {
       avatarUrl: json['avatar']?.toString(),
       isOnline: json['is_online'] == true,
       lastSeenAt: json['last_seen_at'] != null
-          ? DateTime.tryParse(json['last_seen_at'].toString())
+          ? parseServerDateTime(json['last_seen_at'].toString())
           : null,
     );
   }

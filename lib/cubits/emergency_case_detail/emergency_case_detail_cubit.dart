@@ -2,6 +2,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/api_exception.dart';
 import '../../repositories/emergency_repository.dart';
 import 'emergency_case_detail_state.dart';
+import 'package:geolocator/geolocator.dart';
+import '../../repositories/tracking_repository.dart';
 
 /// Backs the shared "case details" / progress-tracking screen
 /// (`GET /emergency/cases/{id}`), reachable from My Reports, My
@@ -23,11 +25,14 @@ import 'emergency_case_detail_state.dart';
 /// and the case isn't closed — the UI is responsible for that guard,
 /// mirroring `EmergencyActionRules.canRetry`.
 class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
-  EmergencyCaseDetailCubit({EmergencyRepository? repository})
-      : _repository = repository ?? EmergencyRepository(),
-        super(const EmergencyCaseDetailLoading());
+  // Constructor — add the tracking repo:
+EmergencyCaseDetailCubit({EmergencyRepository? repository, TrackingRepository? trackingRepository})
+    : _repository = repository ?? EmergencyRepository(),
+      _trackingRepository = trackingRepository ?? TrackingRepository(),
+      super(const EmergencyCaseDetailLoading());
 
   final EmergencyRepository _repository;
+  final TrackingRepository _trackingRepository;
 
   Future<void> load(int emergencyId, {bool markAsRead = false}) async {
     emit(const EmergencyCaseDetailLoading());
@@ -164,23 +169,70 @@ Future<void> resolveAsParticipant() async {
   /// present and `!isResponded`). Replaces the whole `caseDetail` with the
   /// fresh case the accept/reject endpoint returns, same as
   /// `RescueRequestsCubit._respond` does for the list.
-  Future<void> accept() => _respond(accept: true);
-  Future<void> reject() => _respond(accept: false);
+  // Replace: Future<void> accept() => _respond(accept: true);
+// with a dedicated accept() that captures GPS origin:
 
-  Future<void> _respond({required bool accept}) async {
-    final current = state;
-    if (current is! EmergencyCaseDetailLoaded) return;
-    emit(current.copyWith(respondingAction: accept ? 'accept' : 'reject'));
-    try {
-      final updated = accept
-          ? await _repository.acceptRescueRequest(current.caseDetail.id)
-          : await _repository.rejectRescueRequest(current.caseDetail.id);
-      emit(EmergencyCaseDetailLoaded(updated));
-    } on ApiException {
-      // USER_HAS_ACTIVE_EMERGENCY / EMERGENCY_QUOTA_COMPLETED /
-      // EMERGENCY_ALREADY_CLOSED, or a plain "already responded" race —
-      // just stop the spinner, same tolerance as resolve()/retry() above.
-      emit(current.copyWith(clearRespondingAction: true));
+Future<void> accept() async {
+  final current = state;
+  if (current is! EmergencyCaseDetailLoaded) return;
+  emit(current.copyWith(respondingAction: 'accept'));
+  try {
+    final origin = await _tryGetCurrentPosition();
+    final result = await _repository.acceptRescueRequestWithOrigin(
+      current.caseDetail.id,
+      originLat: origin?.latitude,
+      originLng: origin?.longitude,
+      originAccuracyM: origin?.accuracy,
+    );
+    if (!result.originRecorded && origin != null) {
+      try {
+        await _trackingRepository.postOrigin(
+          current.caseDetail.id,
+          latitude: origin.latitude,
+          longitude: origin.longitude,
+          accuracyM: origin.accuracy,
+        );
+      } catch (_) {
+        // Non-fatal — CaseTrackingCubit retries this on ORIGIN_REQUIRED
+        // when the map/ping loop starts, so this isn't the last chance.
+      }
     }
+    emit(EmergencyCaseDetailLoaded(result.case_));
+  } on ApiException {
+    emit(current.copyWith(clearRespondingAction: true));
   }
+}
+
+Future<Position?> _tryGetCurrentPosition() async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+      return null; // accept must still succeed without origin — best-effort only
+    }
+    return await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> reject() async {
+  final current = state;
+  if (current is! EmergencyCaseDetailLoaded) return;
+  emit(current.copyWith(respondingAction: 'reject'));
+  try {
+    final updated = await _repository.rejectRescueRequest(current.caseDetail.id);
+    emit(EmergencyCaseDetailLoaded(updated));
+  } on ApiException {
+    // USER_HAS_ACTIVE_EMERGENCY / EMERGENCY_QUOTA_COMPLETED /
+    // EMERGENCY_ALREADY_CLOSED, or a plain "already responded" race —
+    // just stop the spinner, same tolerance as resolve()/retry() above.
+    emit(current.copyWith(clearRespondingAction: true));
+  }
+}
 }

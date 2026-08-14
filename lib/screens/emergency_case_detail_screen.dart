@@ -17,6 +17,9 @@ import '../widgets/emergency_status_widgets.dart';
 import '../widgets/primary_button.dart';
 import '../cubits/emergency_status/emergency_status_cubit.dart';
 import '../cubits/emergency_status/emergency_status_state.dart';
+// Add imports:
+import '../cubits/case_tracking/case_tracking_cubit.dart';
+import '../widgets/case_tracking_map.dart';
 
 class EmergencyCaseDetailScreen extends StatelessWidget {
   final int emergencyId;
@@ -50,7 +53,14 @@ class _CaseDetailView extends StatefulWidget {
   State<_CaseDetailView> createState() => _CaseDetailViewState();
 }
 class _CaseDetailViewState extends State<_CaseDetailView> {
+  CaseTrackingCubit? _trackingCubit; // NEW
   bool _hasResolvedAsParticipant = false;
+
+  @override
+  void dispose() {
+    _trackingCubit?.close(); // NEW
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -123,6 +133,25 @@ class _CaseDetailViewState extends State<_CaseDetailView> {
               final canRespond = case_.notification != null &&
                   !case_.notification!.isResponded &&
                   EmergencyActionRules.canJoin(case_, activeStatus);
+              // NEW — map only for cases where tracking is actually meaningful.
+              final showTracking = !case_.isClosed &&
+                  !case_.isFalseAlarm &&
+                  (case_.userRelation.isCreator || case_.userRelation.isParticipant) &&
+                  case_.locationLat != null &&
+                  case_.locationLng != null;
+
+              if (showTracking) {
+                // Created once per screen visit, NOT on every rebuild — same class of
+                // bug as the duplicate EmergencyStatusCubit instance from earlier.
+                _trackingCubit ??= CaseTrackingCubit()
+                  ..start(
+                    emergencyId: case_.id,
+                    destinationLat: case_.locationLat!,
+                    destinationLng: case_.locationLng!,
+                    isCreator: case_.userRelation.isCreator,
+                    isParticipant: case_.userRelation.isParticipant,
+                  );
+              }
 
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
@@ -135,6 +164,14 @@ class _CaseDetailViewState extends State<_CaseDetailView> {
                 )
               else
                 Center(child: EmergencyProgressTracker(status: case_.status)),
+
+              if (showTracking) ...[
+                const SizedBox(height: 20),
+                BlocProvider.value(
+                  value: _trackingCubit!,
+                  child: const CaseTrackingMap(height: 260),
+                ),
+              ],
 
               const SizedBox(height: 24),
               Container(

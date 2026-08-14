@@ -16,3 +16,15 @@ double? parseDoubleSafe(dynamic value) {
   if (value is String) return double.tryParse(value);
   return null;
 }
+
+double? _toDouble(dynamic v) {
+  if (v == null) return null;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v.toString());
+}
+
+int? _toInt(dynamic v) {
+  if (v == null) return null;
+  if (v is num) return v.toInt();
+  return int.tryParse(v.toString());
+}

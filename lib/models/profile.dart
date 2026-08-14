@@ -7,6 +7,11 @@
 /// `{"data": {...}}` wrapper and a flat object. Please send a real
 /// response body (or the Laravel ProfileResource class) so this can be
 /// corrected if any field name is off.
+
+
+import '../core/server_time.dart' show parseServerDateTime;
+
+
 class ProfileModel {
   final int? id;
   final String? name;
@@ -69,7 +74,7 @@ class ProfileModel {
       phone: root['phone'] as String?,
       avatarUrl: root['avatar'] as String?,
       birthDate: root['birth_date'] != null
-          ? DateTime.tryParse(root['birth_date'].toString())
+          ? parseServerDateTime(root['birth_date'].toString())
           : null,
       gender: root['gender'] as String?,
       country: root['country'] as String?,

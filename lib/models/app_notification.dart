@@ -1,4 +1,6 @@
 /// Backend notification `type` values, confirmed 2026-08-08.
+
+import '../core/server_time.dart' show parseServerDateTime;
 class NotificationType {
   NotificationType._();
   static const sosEmergency = 'sos_emergency';
@@ -97,7 +99,7 @@ class AppNotification {
   static DateTime? _parseDate(String? raw) {
     if (raw == null) return null;
     // Backend format: "2026-08-07 14:30" — no 'T', no timezone.
-    return DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+    return parseServerDateTime(raw.replaceFirst(' ', 'T'));
   }
 }
 

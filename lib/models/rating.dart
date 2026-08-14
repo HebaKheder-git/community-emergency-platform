@@ -3,6 +3,8 @@
 // Models for the "Community Emergency — Ratings API" collection
 // (auth:sanctum + role:trusted, /emergency/ratings/*).
 
+import '../core/server_time.dart' show parseServerDateTime;
+
 class RatingUser {
   final int id;
   final String name;
@@ -30,7 +32,7 @@ class RatingHistoryEntry {
   factory RatingHistoryEntry.fromJson(Map<String, dynamic> json) => RatingHistoryEntry(
         score: (json['score'] ?? json['old_score'])?.toString(),
         changedAt: json['changed_at'] != null
-            ? DateTime.tryParse(json['changed_at'].toString())
+            ? parseServerDateTime(json['changed_at'].toString())
             : null,
       );
 }
@@ -68,7 +70,7 @@ class Rating {
       id: toInt(root['id']),
       groupId: toInt(root['group_id']),
       score: toInt(root['score']),
-      ratedAt: root['rated_at'] != null ? DateTime.tryParse(root['rated_at'].toString()) : null,
+      ratedAt: root['rated_at'] != null ? parseServerDateTime(root['rated_at'].toString()) : null,
       isEdited: root['is_edited'] == true,
       rater: RatingUser.fromJson(root['rater'] as Map<String, dynamic>?),
       rated: RatingUser.fromJson(root['rated'] as Map<String, dynamic>?),

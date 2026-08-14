@@ -11,6 +11,8 @@
 // class) uses different keys, send it over and this parser is a one-file
 // fix.
 
+import '../core/server_time.dart' show parseServerDateTime;
+
 enum TrustVerificationStatus { none, pending, rejected, approved }
 
 TrustVerificationStatus _statusFromString(String? raw) {
@@ -71,7 +73,7 @@ class TrustVerificationModel {
       status: _statusFromString(root['status'] as String?),
       nationalId: root['national_id'] as String?,
       birthDate: root['verification_birth_date'] != null
-          ? DateTime.tryParse(root['verification_birth_date'].toString())
+          ? parseServerDateTime(root['verification_birth_date'].toString())
           : null,
       rejectionReason: root['rejection_reason'] as String?,
     );

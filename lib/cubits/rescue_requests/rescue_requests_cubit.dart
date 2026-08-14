@@ -1,6 +1,8 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:geolocator/geolocator.dart'; // NEW
 import '../../core/api_exception.dart';
 import '../../repositories/emergency_repository.dart';
+import '../../repositories/tracking_repository.dart'; // NEW
 import '../emergency_list/emergency_list_state.dart'; // NEW
 import 'rescue_requests_state.dart';
 
@@ -20,12 +22,24 @@ import 'rescue_requests_state.dart';
 /// toggle. It never actually filtered anything server-side (the repository
 /// call in [load] never sent it), so dropping it changes no real behavior —
 /// it just removes dead state and the extra UI control.
+///
+/// CHANGED — [accept] now captures the device's current GPS position and
+/// sends it as `origin` on the accept call (API 1 in the tracking guide),
+/// then falls back to the recovery endpoint if the server didn't record it
+/// with the accept response. This is what makes live tracking/the Case
+/// Details map have real data for cases accepted from this screen. [accept]
+/// and [reject] are now separate methods (previously both went through a
+/// shared `_respond`) since only accept needs the GPS step.
 class RescueRequestsCubit extends Cubit<RescueRequestsState> {
-  RescueRequestsCubit({EmergencyRepository? repository})
-      : _repository = repository ?? EmergencyRepository(),
+  RescueRequestsCubit({
+    EmergencyRepository? repository,
+    TrackingRepository? trackingRepository, // NEW
+  })  : _repository = repository ?? EmergencyRepository(),
+        _trackingRepository = trackingRepository ?? TrackingRepository(), // NEW
         super(const RescueRequestsInitial());
 
   final EmergencyRepository _repository;
+  final TrackingRepository _trackingRepository; // NEW
   static const _perPage = 15;
 
   Future<void> load({EmergencyStatusFilter filter = EmergencyStatusFilter.all}) async {
@@ -72,21 +86,40 @@ class RescueRequestsCubit extends Cubit<RescueRequestsState> {
     }
   }
 
-  Future<void> accept(int emergencyId) => _respond(emergencyId, accept: true);
-
-  Future<void> reject(int emergencyId) => _respond(emergencyId, accept: false);
-
-  Future<void> _respond(int emergencyId, {required bool accept}) async {
+  /// CHANGED — captures GPS and sends it as `origin` on accept (API 1),
+  /// then uses the recovery endpoint (API 2) as a fallback if the server
+  /// didn't record it with the accept response. GPS capture is
+  /// best-effort: acceptance still succeeds even if location is denied or
+  /// unavailable, matching the guide's "القبول لا يفشل إذا حذفت origin".
+  Future<void> accept(int emergencyId) async {
     final current = state;
     if (current is! RescueRequestsLoaded) return;
 
     emit(current.copyWith(respondingId: emergencyId));
     try {
-      final updated = accept
-          ? await _repository.acceptRescueRequest(emergencyId)
-          : await _repository.rejectRescueRequest(emergencyId);
+      final origin = await _tryGetCurrentPosition();
+      final result = await _repository.acceptRescueRequestWithOrigin(
+        emergencyId,
+        originLat: origin?.latitude,
+        originLng: origin?.longitude,
+        originAccuracyM: origin?.accuracy,
+      );
 
-      final items = current.items.map((c) => c.id == emergencyId ? updated : c).toList();
+      if (!result.originRecorded && origin != null) {
+        try {
+          await _trackingRepository.postOrigin(
+            emergencyId,
+            latitude: origin.latitude,
+            longitude: origin.longitude,
+            accuracyM: origin.accuracy,
+          );
+        } catch (_) {
+          // Non-fatal — CaseTrackingCubit retries this on ORIGIN_REQUIRED
+          // once the map/ping loop starts, so this isn't the last chance.
+        }
+      }
+
+      final items = current.items.map((c) => c.id == emergencyId ? result.case_ : c).toList();
       emit(current.copyWith(items: items, clearRespondingId: true));
     } on ApiException catch (e) {
       // USER_HAS_ACTIVE_EMERGENCY / EMERGENCY_QUOTA_COMPLETED /
@@ -95,6 +128,43 @@ class RescueRequestsCubit extends Cubit<RescueRequestsState> {
       final resetList = current.copyWith(clearRespondingId: true);
       emit(RescueRequestActionError(e.message, resetList, errorCode: e.errorCode));
       emit(resetList);
+    }
+  }
+
+  Future<void> reject(int emergencyId) async {
+    final current = state;
+    if (current is! RescueRequestsLoaded) return;
+
+    emit(current.copyWith(respondingId: emergencyId));
+    try {
+      final updated = await _repository.rejectRescueRequest(emergencyId);
+      final items = current.items.map((c) => c.id == emergencyId ? updated : c).toList();
+      emit(current.copyWith(items: items, clearRespondingId: true));
+    } on ApiException catch (e) {
+      final resetList = current.copyWith(clearRespondingId: true);
+      emit(RescueRequestActionError(e.message, resetList, errorCode: e.errorCode));
+      emit(resetList);
+    }
+  }
+
+  /// Same pattern as location_map_picker.dart / EmergencyCaseDetailCubit —
+  /// best-effort only, never throws, so accept() is never blocked by a
+  /// GPS/permission problem.
+  Future<Position?> _tryGetCurrentPosition() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        return null;
+      }
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+    } catch (_) {
+      return null;
     }
   }
 }

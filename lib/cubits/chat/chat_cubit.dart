@@ -9,7 +9,7 @@ import '../../models/chat_message.dart';
 import '../../repositories/chat_repository.dart';
 import 'chat_state.dart';
 import 'dart:io';
-
+import '../../core/server_time.dart' show parseServerDateTime;
 /// Drives CommunityChatScreen — home-group text chat only.
 class ChatCubit extends Cubit<ChatState> {
   ChatCubit({
@@ -42,6 +42,7 @@ class ChatCubit extends Cubit<ChatState> {
 
   final Map<int, String> _typingUsers = {}; // userId -> name
   final Set<String> _markedReadIds = {}; // avoid re-sending mark-read for the same id
+  Set<String> _locallyReportedIds = {}; // NEW — see TokenStorage.readReportedMessageIds
 
   Future<void> loadMessages() async {
     if (isClosed) return;
@@ -50,6 +51,9 @@ class ChatCubit extends Cubit<ChatState> {
     _myId ??= await _tokenStorage.readId();
     _myEmail ??= await _tokenStorage.readEmail();
     _myName ??= await _tokenStorage.readName();
+    if (_locallyReportedIds.isEmpty) {
+      _locallyReportedIds = await _tokenStorage.readReportedMessageIds(); // NEW
+    }
 
     // NEW — the real group name and member roster. Both are best-effort:
     // this is what was missing before, which is why the header showed
@@ -97,6 +101,7 @@ class ChatCubit extends Cubit<ChatState> {
                 myEmail: _myEmail,
                 myName: _myName,
               ))
+          .map(_applyLocalReportFlag) // NEW
           .toList();
 
       _groupId ??= page.groupId ?? firstPage.groupId;
@@ -165,6 +170,7 @@ class ChatCubit extends Cubit<ChatState> {
                 myEmail: _myEmail,
                 myName: _myName,
               ))
+          .map(_applyLocalReportFlag) // NEW
           .toList();
 
       emit(state.copyWith(
@@ -501,7 +507,7 @@ class ChatCubit extends Cubit<ChatState> {
 
     final isOnline = data['is_online'] == true;
     final lastSeenRaw = data['last_seen_at']?.toString();
-    final lastSeen = lastSeenRaw != null ? DateTime.tryParse(lastSeenRaw) : null;
+    final lastSeen = lastSeenRaw != null ? parseServerDateTime(lastSeenRaw) : null;
 
     final idx = state.members.indexWhere((m) => m.id == userId);
     if (idx == -1) return; // unknown member — roster will pick them up next load
@@ -607,6 +613,7 @@ class ChatCubit extends Cubit<ChatState> {
       if (isClosed) return;
       final incoming = page.messages
           .map((dto) => chatMessageFromDto(dto, myId: _myId, myEmail: _myEmail, myName: _myName))
+          .map(_applyLocalReportFlag) // NEW
           .toList();
       final existingIds = state.messages.map((m) => m.id).toSet();
       final newOnes = incoming.where((m) => !existingIds.contains(m.id)).toList();
@@ -619,6 +626,14 @@ class ChatCubit extends Cubit<ChatState> {
     }
   }
 
+  // NEW — unions the server's is_reported_spam with what we remember
+  // locally, since the server field alone can't tell us "did I report
+  // this" (see TokenStorage.readReportedMessageIds's doc comment).
+  ChatMessage _applyLocalReportFlag(ChatMessage m) => _locallyReportedIds.contains(m.id)
+      ? m.copyWith(isReportedSpam: true)
+      : m;
+
+  
   String _nowLabel() {
     final t = DateTime.now();
     return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -638,5 +653,47 @@ class ChatCubit extends Cubit<ChatState> {
     // here.
     if (_channelName != null) _ws.unsubscribe(_channelName!);
     return super.close();
+  }
+
+  // ── NEW — spam reporting ────────────────────────────────────────────────
+
+  /// Reports [message]'s sender for spam via POST /emergency/reports.
+  ///
+  /// Throws [ApiException] on failure (invalid message, duplicate report,
+  /// network error, etc.) — community_chat_screen.dart catches it and shows
+  /// the message in a SnackBar, same pattern as everywhere else in the app.
+  /// On success, marks the message as reported locally so the bubble can
+  /// reflect that immediately without waiting for a fresh page load.
+  Future<void> reportMessage(ChatMessage message, {String? details}) async {
+    final reportedId = message.senderId;
+    final messageId = int.tryParse(message.id);
+
+    // Guards against: a DTO that arrived with no sender id, or a message
+    // that's still an optimistic "local-..." id (hasn't round-tripped the
+    // server yet, so it has no real message_id to report against).
+    if (reportedId == null || messageId == null) {
+      throw const ApiException(
+        "This message can't be reported yet — please wait a moment and try again.",
+      );
+    }
+
+    await _repository.reportSpamMessage(
+      reportedId: messageId,
+      messageId: messageId,
+      details: (details != null && details.trim().isNotEmpty)
+          ? details.trim()
+          : 'Reported from chat',
+    );
+
+    // NEW — persist so the "Reported" state survives a reload/app restart,
+    // since the server's is_reported_spam field won't reflect this (it's
+    // staff-only — see reportSpamMessage's doc comment in ChatRepository).
+    _locallyReportedIds.add(message.id);
+    await _tokenStorage.addReportedMessageId(message.id);
+
+    if (isClosed) return;
+    emit(state.copyWith(
+      messages: state.messages.map(_applyLocalReportFlag).toList(),
+    ));
   }
 }

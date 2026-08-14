@@ -1,5 +1,5 @@
 // lib/models/chat_message.dart
-
+import '../core/server_time.dart' show parseServerDateTime;
 /// Who sent the message.
 enum MessageSender {
   /// The current logged-in user.
@@ -14,7 +14,7 @@ enum MessageType {
   text,
   image, // an uploaded image / photo
   file, // any non-image file attachment
-  voice, // audio recording
+  //voice, // audio recording
 }
 
 /// A single message inside the Community Group chat.
@@ -38,8 +38,8 @@ class ChatMessage {
   /// For [MessageType.file] or [MessageType.image]: human-readable size string.
   final String? fileSize;
 
-  /// For [MessageType.voice]: duration label, e.g. "0:23".
-  final String? voiceDuration;
+  // /// For [MessageType.voice]: duration label, e.g. "0:23".
+  //final String? voiceDuration;
 
   /// If non-null, this message is a reply to another message.
   final String? replyToSenderName;
@@ -52,6 +52,14 @@ class ChatMessage {
   /// Driven live by the `.messages.read` socket event — see chatMessageFromDto's
   /// doc comment for why this now defaults to false instead of true.
   final bool isRead;
+  // NEW — the sending user's id (mirrors ChatMessageDto.senderId). Needed so
+  // a long-press "Report spam" action knows what `reported_id` to send
+  // without re-deriving it. Null only if a DTO ever arrives with no sender.
+  final int? senderId;
+
+  // NEW — mirrors ChatMessageDto.isReportedSpam, so a bubble the user
+  // already reported can reflect that instead of letting them re-submit.
+  final bool? isReportedSpam;
 
   const ChatMessage({
     required this.id,
@@ -62,16 +70,18 @@ class ChatMessage {
     this.imageUrl,
     this.fileName,
     this.fileSize,
-    this.voiceDuration,
+    //this.voiceDuration,
     this.replyToSenderName,
     this.replyToText,
     required this.time,
     this.isRead = false,
+    this.senderId, // NEW
+    this.isReportedSpam = false, // NEW
   });
 
   // NEW — lets ChatCubit flip isRead in place (e.g. on a `.messages.read`
   // event) without reconstructing the whole message from a fresh DTO.
-  ChatMessage copyWith({bool? isRead}) {
+  ChatMessage copyWith({bool? isRead, bool? isReportedSpam}) {
     return ChatMessage(
       id: id,
       sender: sender,
@@ -81,11 +91,13 @@ class ChatMessage {
       imageUrl: imageUrl,
       fileName: fileName,
       fileSize: fileSize,
-      voiceDuration: voiceDuration,
+      //voiceDuration: voiceDuration,
       replyToSenderName: replyToSenderName,
       replyToText: replyToText,
       time: time,
       isRead: isRead ?? this.isRead,
+      senderId: senderId, // NEW
+      isReportedSpam: isReportedSpam ?? this.isReportedSpam,
     );
   }
 }
@@ -116,7 +128,7 @@ class ChatMessageDto {
   final DateTime? createdAt;
   final int? groupId; // NEW — lets ChatCubit learn which channel to subscribe to
   final bool isEmergencyMode; // NEW
-  final bool isReportedSpam; // NEW
+  final bool? isReportedSpam; // NEW
   final String? attachmentUrl; // NEW — see assumption flag above
 
   const ChatMessageDto({
@@ -161,14 +173,15 @@ class ChatMessageDto {
       senderAvatarUrl: sender?['avatar'] as String?,
       senderIsOnline: toBool(sender?['is_online']),
       senderLastSeenAt: sender?['last_seen_at'] != null
-          ? DateTime.tryParse(sender!['last_seen_at'].toString())
+          ? parseServerDateTime(sender!['last_seen_at'].toString())
           : null,
       content: (json['content'] ?? '') as String,
-      createdAt: DateTime.tryParse((json['sent_at'] ?? '').toString()),
+      createdAt: parseServerDateTime((json['sent_at'] ?? '').toString()),
       groupId: toInt(json['group_id']),
       isEmergencyMode: toBool(json['is_emergency_mode']),
       isReportedSpam: toBool(json['is_reported_spam']),
       attachmentUrl: attachmentUrl,
+      
     );
   }
 }
@@ -280,6 +293,8 @@ ChatMessage chatMessageFromDto(
     fileName: hasAttachment ? _fileNameFromUrl(dto.attachmentUrl!) : null,
     time: time,
     isRead: false,
+    senderId: dto.senderId, // NEW
+    isReportedSpam: dto.isReportedSpam,
   );
 }
 

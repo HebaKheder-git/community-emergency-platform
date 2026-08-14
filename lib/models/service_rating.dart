@@ -1,4 +1,7 @@
 /// A single review left on a service.
+
+import '../core/server_time.dart' show parseServerDateTime;
+
 class ServiceRating {
   final int id;
   final int serviceId;
@@ -70,7 +73,7 @@ class ServiceRating {
   }
   static DateTime? _asDate(dynamic v) {
     if (v == null) return null;
-    return DateTime.tryParse(v.toString());
+    return parseServerDateTime(v.toString());
   }
 }
 

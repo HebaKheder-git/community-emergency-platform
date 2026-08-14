@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../cubits/emergency_list/emergency_list_state.dart';
+import '../core/server_time.dart' show parseServerDateTime;
 
 /// Maps a raw backend `status` string to a display color.
 ///
@@ -56,7 +57,7 @@ String emergencyStatusLabel(String status) {
 /// we don't know whether it's already a project dependency.
 String timeAgo(String? iso) {
   if (iso == null || iso.isEmpty) return '';
-  final parsed = DateTime.tryParse(iso);
+  final parsed = parseServerDateTime(iso);
   if (parsed == null) return iso;
   final diff = DateTime.now().difference(parsed);
   if (diff.inSeconds < 60) return 'Just now';

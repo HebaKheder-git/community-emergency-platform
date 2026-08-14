@@ -29,6 +29,25 @@ class TokenStorage {
   static const _userIdKey = 'user_id'; // NEW
   static const _fcmTokenKey = 'fcm_token';
 
+  static const _reportedMessageIdsKey = 'reported_message_ids'; // NEW
+
+  // NEW — messages this user has already reported as spam. The server's
+  // own `is_reported_spam` field is staff-only (set when a dashboard admin
+  // acts on a report, not when a user files one — see ChatRepository.
+  // reportSpamMessage's doc comment), so it can't be used to remember "did
+  // I already report this" across a reload. We track it ourselves instead.
+  Future<Set<String>> readReportedMessageIds() async {
+    final raw = await _storage.read(key: _reportedMessageIdsKey);
+    if (raw == null || raw.isEmpty) return {};
+    return raw.split(',').where((s) => s.isNotEmpty).toSet();
+  }
+
+  Future<void> addReportedMessageId(String messageId) async {
+    final current = await readReportedMessageIds();
+    current.add(messageId);
+    await _storage.write(key: _reportedMessageIdsKey, value: current.join(','));
+  }
+
   Future<void> saveFcmToken(String token) => // NEW
     _storage.write(key: _fcmTokenKey, value: token);
   
@@ -79,5 +98,6 @@ class TokenStorage {
     await _storage.delete(key: _tempTokenKey);
     await _storage.delete(key: _userEmailKey);
     await _storage.delete(key: _userNameKey);
+    await _storage.delete(key: _reportedMessageIdsKey); // NEW — don't leak into the next login on this device
   }
 }
