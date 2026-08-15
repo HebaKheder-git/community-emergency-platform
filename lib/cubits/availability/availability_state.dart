@@ -15,6 +15,7 @@ class AvailabilityState extends Equatable {
   });
 
   bool get isAvailable => data?.availableForEmergency ?? false;
+  bool get isUnknown => data == null && status != AvailabilityStatus.loading; // NEW
   bool get isBusy =>
       status == AvailabilityStatus.loading || status == AvailabilityStatus.updating;
 

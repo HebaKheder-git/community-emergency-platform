@@ -17,6 +17,8 @@ import 'package:geolocator/geolocator.dart';
 import '../screens/member_profile_screen.dart'; // add near the other imports
 import '../cubits/emergency_group/emergency_group_cubit.dart';
 import '../core/api_exception.dart'; // NEW — for reportMessage's error handling
+import 'package:flutter/gestures.dart'; // NEW — for tappable links in chat bubbles
+import '../core/external_link_launcher.dart'; // NEW — shared link opener (has clipboard fallback)
 
 // ════════════════════════════════════════════════════════════════════════════
 // CommunityChatScreen
@@ -148,7 +150,82 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
   }
 
+  // NEW — confirmation before sharing location, matches the same
+  // bottom-sheet language as the report/already-reported sheets elsewhere
+  // in this screen instead of a generic AlertDialog.
+  Future<bool> _confirmSendLocation() async {
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryRed.withOpacity(0.08),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.location_on_rounded, color: AppColors.primaryRed, size: 28),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Share your current location?',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textDark),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'A Google Maps link to where you are right now will be sent to everyone in this group chat.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textGrey),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: AppColors.primaryRed),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => Navigator.pop(sheetContext, false),
+                        child: const Text('Cancel', style: TextStyle(color: AppColors.primaryRed)),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryRed,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () => Navigator.pop(sheetContext, true),
+                        child: const Text('Send location', style: TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    return confirmed ?? false;
+  }
+
   Future<void> _sendCurrentLocation() async {
+    final confirmed = await _confirmSendLocation(); // NEW — ask before touching GPS at all
+    if (!confirmed || !mounted) return;
+
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) throw 'Location services are turned off on this device.';
@@ -546,15 +623,13 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
       child: SafeArea(
         bottom: false,
         child: Container(
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: Colors.white,
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primaryRed.withOpacity(0.06),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            // CHANGED — was a soft red-tinted boxShadow, which read as an
+            // unwanted glow/halo under the whole header. A plain hairline
+            // border separates it from the message list just as clearly,
+            // without any color bleeding into it.
+            border: Border(bottom: BorderSide(color: Color(0xFFF0F0F0), width: 1)),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
@@ -581,13 +656,8 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
                                 end: Alignment.bottomRight,
                                 colors: [AppColors.primaryRed, _darken(AppColors.primaryRed, .18)],
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.primaryRed.withOpacity(0.25),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
+                              // CHANGED — dropped the boxShadow glow; the
+                              // gradient ring itself is enough of an accent.
                             ),
                             child: const CircleAvatar(
                               backgroundColor: Color(0xFFFFF0EF),
@@ -650,10 +720,16 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
                                   child: Text(
                                     _membersSubtitle(chatState),
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
+                                    // CHANGED — was turning the whole names
+                                    // string green whenever ANY member was
+                                    // online, misleadingly implying every
+                                    // listed name is online. The dot to the
+                                    // left is already the online signal —
+                                    // the text stays neutral grey.
+                                    style: const TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w500,
-                                      color: anyOnline ? const Color(0xFF34C759) : AppColors.textGrey,
+                                      color: AppColors.textGrey,
                                     ),
                                   ),
                                 ),
@@ -971,13 +1047,17 @@ class _TextBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Flexible(
-                child: Text(
-                  message.text ?? '',
+                child: _LinkifiedText(
+                  text: message.text ?? '',
                   style: TextStyle(
                     fontSize: 15,
                     height: 1.3,
                     color: isMe ? Colors.white : AppColors.textDark,
                   ),
+                  // CHANGED — link needs to read on both backgrounds: a
+                  // light underline on the red gradient (isMe), the brand
+                  // red underline on white received bubbles.
+                  linkColor: isMe ? Colors.white : AppColors.primaryRed,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1364,6 +1444,90 @@ class _TimeAndTick extends StatelessWidget {
     );
   }
 }
+
+// ─── Linkified text ───────────────────────────────────────────────────────
+
+// NEW — renders message text with any http(s) URL inside it as a tappable
+// link (this is what makes the location message's Google Maps URL
+// actually openable, instead of just looking like a link). A separate
+// StatefulWidget rather than inline TextSpans in _TextBubble so the
+// TapGestureRecognizers it creates get disposed properly instead of
+// leaking on every rebuild.
+
+
+class _LinkifiedText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final Color linkColor;
+
+  const _LinkifiedText({
+    required this.text,
+    required this.style,
+    required this.linkColor,
+  });
+
+  @override
+  State<_LinkifiedText> createState() => _LinkifiedTextState();
+}
+
+class _LinkifiedTextState extends State<_LinkifiedText> {
+  static final RegExp _urlRegex = RegExp(r'(https?://[^\s]+)');
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  @override
+  void dispose() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _urlRegex.allMatches(widget.text);
+    if (matches.isEmpty) {
+      // CHANGED — SelectableText instead of Text: long-press now selects
+      // and shows the standard Copy toolbar, same as any normal chat app.
+      return SelectableText(widget.text, style: widget.style);
+    }
+
+    final spans = <TextSpan>[];
+    int cursor = 0;
+    for (final match in matches) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: widget.text.substring(cursor, match.start)));
+      }
+      final url = widget.text.substring(match.start, match.end);
+      final recognizer = TapGestureRecognizer()..onTap = () => _openLink(url);
+      _recognizers.add(recognizer);
+      spans.add(TextSpan(
+        text: url,
+        style: TextStyle(color: widget.linkColor, decoration: TextDecoration.underline, decorationColor: widget.linkColor,),
+        recognizer: recognizer,
+      ));
+      cursor = match.end;
+    }
+    if (cursor < widget.text.length) {
+      spans.add(TextSpan(text: widget.text.substring(cursor)));
+    }
+
+    // CHANGED — SelectableText.rich supports the same per-span
+    // TapGestureRecognizer trick Text.rich does, so the link still opens
+    // on tap while the rest of the message is still select-and-copyable.
+    return SelectableText.rich(
+      TextSpan(style: widget.style, children: spans),
+    );
+  }
+
+  // CHANGED — was calling url_launcher directly; now routes through the
+  // app's shared launcher, so a device with no browser/maps app installed
+  // falls back to copying the link to the clipboard instead of silently
+  // doing nothing, same as every other external link in the app.
+  Future<void> _openLink(String url) async {
+    await ExternalLinkLauncher.website(context, url: url);
+  }
+}
+
 
 // ════════════════════════════════════════════════════════════════════════════
 // _RecordingBar

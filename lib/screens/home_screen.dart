@@ -535,6 +535,13 @@ class _HomeScreenState extends State<HomeScreen>
                                       ),
                                     ),
                                   ),
+                                  if (availabilityState.isUnknown) // NEW
+                                    IconButton(
+                                      icon: const Icon(Icons.refresh_rounded, color: AppColors.primaryRed, size: 20),
+                                      tooltip: "Couldn't load — tap to retry",
+                                      onPressed: () => context.read<AvailabilityCubit>().loadAvailability(),
+                                    )
+                                  else
                                   Transform.scale(
                                     scale: 0.75, // was 1.1 — smaller, more elegant
                                     child: Switch(

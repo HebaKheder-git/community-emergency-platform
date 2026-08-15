@@ -5,17 +5,30 @@ import '../../core/fcm_service.dart'; // NEW
 import '../../repositories/auth_repository.dart';
 import '../../repositories/profile_repository.dart';
 import 'auth_state.dart';
+import '../availability/availability_cubit.dart';
 
 /// Drives SignUpScreen, OtpVerificationScreen (register flow), LoginScreen
 /// and the "Log out" action in SettingsScreen.
 class AuthCubit extends Cubit<AuthState> {
-  AuthCubit({AuthRepository? repository, ProfileRepository? profileRepository})
-      : _repository = repository ?? AuthRepository(),
+  AuthCubit({
+    AuthRepository? repository,
+    ProfileRepository? profileRepository,
+    this.onSessionStarted, // NEW
+    this.onSessionEnded, // NEW
+  })  : _repository = repository ?? AuthRepository(),
         _profileRepository = profileRepository ?? ProfileRepository(),
         super(const AuthState());
 
   final AuthRepository _repository;
   final ProfileRepository _profileRepository;
+
+  // NEW — lets main.dart hook other app-lifetime singletons (currently:
+  // AvailabilityCubit) into login/logout without AuthCubit needing to know
+  // those cubits exist. Same account-isolation bug class as
+  // ChatNotificationListener.stop() already guards against below — see
+  // AvailabilityCubit.reset()'s doc comment for the full story.
+  final void Function()? onSessionStarted;
+  final void Function()? onSessionEnded;
 
   Future<void> register({
     required String name,
@@ -76,6 +89,7 @@ class AuthCubit extends Cubit<AuthState> {
       // point after this that the user actually lands on HomeScreen.
       ChatNotificationListener.instance.start(); // NEW
       FcmService.instance.start(); // NEW
+      onSessionStarted?.call(); // NEW — loads THIS account's availability, not a leftover one
     } on ApiException catch (e) {
       emit(state.copyWith(status: AuthStatus.failure, errorMessage: e.message));
     }
@@ -123,6 +137,7 @@ class AuthCubit extends Cubit<AuthState> {
       // awaiting login() should still navigate away immediately.
       ChatNotificationListener.instance.start();
       FcmService.instance.start();
+      onSessionStarted?.call(); // NEW — loads THIS account's availability, not a leftover one
       } on ApiException catch (e) {
         emit(state.copyWith(
           status: AuthStatus.failure,
@@ -150,6 +165,7 @@ class AuthCubit extends Cubit<AuthState> {
       // account (and so we're not left subscribed to a channel we no
       // longer have a valid token for).
       ChatNotificationListener.instance.stop();
+      onSessionEnded?.call();
       emit(const AuthState(status: AuthStatus.loggedOut));
     }
   }

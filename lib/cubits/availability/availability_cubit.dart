@@ -16,7 +16,7 @@ class AvailabilityCubit extends Cubit<AvailabilityState> {
       final data = await _repository.getMyAvailability();
       emit(state.copyWith(status: AvailabilityStatus.loaded, data: data));
     } on ApiException catch (e) {
-      emit(state.copyWith(status: AvailabilityStatus.error, errorMessage: e.message));
+      emit(state.copyWith(status: AvailabilityStatus.error, data: null, errorMessage: e.message));
     }
   }
 
@@ -40,4 +40,12 @@ class AvailabilityCubit extends Cubit<AvailabilityState> {
       ));
     }
   }
+
+  /// NEW — call on logout. AvailabilityCubit is a static, app-process-
+  /// lifetime singleton (see main.dart) — unlike a screen-scoped cubit,
+  /// it's never recreated between sessions, so without this its
+  /// state.data from the PREVIOUS account just sits in memory and gets
+  /// shown to whoever logs in next, until something happens to fetch
+  /// fresh data. This is what your user1→user2 test exposed.
+  void reset() => emit(const AvailabilityState());
 }

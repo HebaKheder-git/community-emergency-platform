@@ -9,12 +9,11 @@
 //
 // Verification-dependent content (driven by VerificationStatus.instance):
 //  • Account header  — verified: red star badge · unverified: "!NOT Verified"
-//  • Account tiles   — verified: Edit profile, Reset password, Change
-//                       permanent residence, Anonymous member, Allow account
+//  • Account tiles   — verified: Edit profile, Reset password, Allow account
 //                       rating · unverified: Edit profile, Reset password,
 //                       Verify your account
-//  • Actions tiles   — verified: Report a problem, Apply for a role, Delete
-//                       account, Log out · unverified: Delete account, Log out
+//  • Actions tiles   — verified: Apply to become a rescuer, Delete account,
+//                       Log out · unverified: Delete account, Log out
 //  Support & About and App settings, plus Delete account / Log out inside
 //  Actions, are written once and shared byte-for-byte between both states.
 //
@@ -23,8 +22,7 @@
 // reflect anything the backend knows. Wire it up once those endpoints exist.
 //
 // Dialogs:
-//  • _AnonymousMemberDialog — toggle with warning copy (from Figma)
-//  • _AllowRatingDialog     — toggle with explanation copy (designed to match)
+//  • _AllowRatingDialog — toggle with explanation copy (designed to match)
 
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
@@ -62,9 +60,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   // ── Account toggles ────────────────────────────────────────────────────────
-  bool _isAnonymous = false;
   bool _allowRating = true;
-  bool _isDarkTheme = false;
   // EDITED — there is still no GET /me endpoint, so we can't fetch the real
   // signed-up-with value from the backend. We read back whatever email was
   // cached locally at sign up / login time (see TokenStorage). Since
@@ -126,19 +122,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   // ── Dialogs ────────────────────────────────────────────────────────────────
-
-  /// Shows the Anonymous Member dialog (matches Figma exactly).
-  /// The toggle lives inside the dialog so changes are reflected immediately.
-  void _showAnonymousDialog() {
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.35),
-      builder: (ctx) => _AnonymousMemberDialog(
-        initialValue: _isAnonymous,
-        onChanged: (val) => setState(() => _isAnonymous = val),
-      ),
-    );
-  }
 
   /// Shows the Allow Account Rating dialog — same visual style as Anonymous.
   void _showRatingDialog() {
@@ -290,8 +273,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  // EDITED — wired to POST /auth/logout.
-  Future<void> _onLogoutPressed(BuildContext context) async {
+  Future<void> _onLogoutPressed() async {
     final confirmed = await _showConfirmDialog(
       title: 'Log out',
       message: 'Are you sure you want to log out?',
@@ -299,9 +281,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (!confirmed || !mounted) return;
 
-    final authCubit = AuthCubit();
-    await authCubit.logout();
-    authCubit.close();
+    // CHANGED — was `AuthCubit()` + `.close()`: a throwaway instance whose
+    // onSessionStarted/onSessionEnded were never wired up (only
+    // EmergencyAuthApp.authCubit, built once in main.dart, has those).
+    // context.read<AuthCubit>() resolves to that SAME shared instance —
+    // it's provided app-wide via BlocProvider<AuthCubit>.value in
+    // main.dart — so logout() now actually triggers
+    // availabilityCubit.reset()/trustVerificationCubit.reset()/
+    // emergencyStatusCubit.reset(). Don't call .close() on it — it's
+    // shared for the whole app's lifetime, not owned by this screen.
+    await context.read<AuthCubit>().logout();
+
     if (!mounted) return;
 
     Navigator.pushAndRemoveUntil(
@@ -387,21 +377,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     if (isVerified) ...[
                       _SettingsTile(
-                        icon: Icons.notifications_none_rounded,
-                        label: 'Change permanent residence place',
-                        onTap: () {
-                          // TODO: navigate to ResidencePickerScreen
-                        },
-                      ),
-                      _SettingsTile(
-                        icon: Icons.lock_outline_rounded,
-                        label: 'Anonymous member',
-                        trailing: _isAnonymous
-                            ? _pillBadge('ON', AppColors.primaryRed)
-                            : null,
-                        onTap: _showAnonymousDialog,
-                      ),
-                      _SettingsTile(
                         icon: Icons.star_border_rounded,
                         label: 'Allow account rating',
                         trailing: !_allowRating
@@ -433,15 +408,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   final actionTiles = <Widget>[
                     if (isVerified) ...[
                       _SettingsTile(
-                        icon: Icons.flag_outlined,
-                        label: 'Report a problem',
-                        onTap: () {
-                          // TODO: navigate to ReportProblemScreen
-                        },
-                      ),
-                      _SettingsTile(
                         icon: Icons.theater_comedy_outlined,
-                        label: 'Apply for a role',
+                        label: 'Apply to become a rescuer',
                         onTap: () {
                           // TODO: navigate to ApplyRoleScreen
                         },
@@ -469,7 +437,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.logout_rounded,
                       label: 'Log out',
                       labelColor: AppColors.primaryRed,
-                      onTap: () => _onLogoutPressed(context),
+                      onTap: () => _onLogoutPressed(),
                       showDivider: false,
                     ),
                   ];
@@ -562,23 +530,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const _SectionHeader(label: 'App settings'),
                       const SizedBox(height: 8),
                       _SettingsCard(
-                        items: [                           
-                          _SettingsTile(                             
-                            icon: Icons.dark_mode_outlined,                             
-                            label: 'Light theme/ Dark theme',                             
-                            trailing: Switch(                               
-                              value: _isDarkTheme,                               
-                              onChanged: (val) =>                                   
-                              setState(() => _isDarkTheme = val),                               
-                              activeColor: Colors.white,                               
-                              activeTrackColor: AppColors.primaryRed,                               
-                              inactiveThumbColor: Colors.white,                               
-                              inactiveTrackColor: AppColors.borderGrey,                               
-                              thumbColor: WidgetStateProperty.all(Colors.white),                             
-                              ),                             
-                            onTap: () =>                                 
-                              setState(() => _isDarkTheme = !_isDarkTheme),                           
-                            ),
+                        items: [
                           _SettingsTile(
                             icon: Icons.translate_rounded,
                             label: 'App language',
@@ -615,113 +567,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   );
                 },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// Anonymous Member Dialog  (matches Figma)
-// ════════════════════════════════════════════════════════════════════════════
-
-class _AnonymousMemberDialog extends StatefulWidget {
-  final bool initialValue;
-  final ValueChanged<bool> onChanged;
-
-  const _AnonymousMemberDialog({
-    required this.initialValue,
-    required this.onChanged,
-  });
-
-  @override
-  State<_AnonymousMemberDialog> createState() =>
-      _AnonymousMemberDialogState();
-}
-
-class _AnonymousMemberDialogState extends State<_AnonymousMemberDialog> {
-  late bool _enabled;
-
-  @override
-  void initState() {
-    super.initState();
-    _enabled = widget.initialValue;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ── Headline ────────────────────────────────────────────────────
-            const Text(
-              'Enabling the Anonymous Member\noption allows you to hide your name\nand date of birth',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textDark,
-                height: 1.5,
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // ── Toggle row ──────────────────────────────────────────────────
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5F5F5),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Enable Anonymous Member',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  Switch(
-                    value: _enabled,
-                    onChanged: (val) {
-                      setState(() => _enabled = val);
-                      widget.onChanged(val);
-                    },
-                    activeColor: Colors.white,
-                    activeTrackColor: AppColors.primaryRed,
-                    inactiveThumbColor: Colors.white,
-                    inactiveTrackColor: AppColors.borderGrey,
-                    thumbColor: WidgetStateProperty.all(Colors.white),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ── Warning footnote ────────────────────────────────────────────
-            const Text(
-              'Turning this on may lower user credibility. Reported '
-              'emergencies will not be treated with the same '
-              'seriousness or urgency as a named user',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.textGrey,
-                height: 1.6,
               ),
             ),
           ],

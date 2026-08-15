@@ -17,6 +17,14 @@ class EmergencyStatusCubit extends Cubit<EmergencyStatusState> {
 
   final EmergencyRepository _repository;
 
+  /// NEW — call on logout. Same account-isolation issue as
+  /// AvailabilityCubit/TrustVerificationCubit: this is a static,
+  /// app-process-lifetime singleton (see main.dart), so without this a
+  /// previous user's EmergencyStatusLoaded (including which SOS-vs-active-
+  /// card state to show) sits in memory until something re-fetches it.
+  void reset() => emit(const EmergencyStatusInitial());
+  
+
   Future<void> fetch() async {
     emit(const EmergencyStatusLoading());
     try {

@@ -14,6 +14,14 @@ class TrustVerificationCubit extends Cubit<TrustVerificationState> {
 
   final TrustVerificationRepository _repository;
 
+  /// NEW — call on logout. TrustVerificationCubit is another static,
+  /// app-process-lifetime singleton (see main.dart) — same account-
+  /// isolation issue as AvailabilityCubit had. Without this, a verified
+  /// user1 logging out and an unverified user2 logging in on the same
+  /// device would briefly show user2 as verified, since state.data just
+  /// sits in memory until something re-fetches it.
+  void reset() => emit(const TrustVerificationState());
+
   /// GET /trust-verification/me — call on mount wherever the current
   /// status needs to be shown (e.g. VerificationPromptCard).
   Future<void> loadMine() async {
@@ -27,6 +35,7 @@ class TrustVerificationCubit extends Cubit<TrustVerificationState> {
     } on ApiException catch (e) {
       emit(state.copyWith(
         status: TrustVerificationCubitStatus.failure,
+        data: const TrustVerificationModel.none(),
         errorMessage: e.message,
       ));
     }

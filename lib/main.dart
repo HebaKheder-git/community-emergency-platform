@@ -38,7 +38,18 @@ class EmergencyAuthApp extends StatefulWidget {
   // never-provided cubit and crashing.
   static final TrustVerificationCubit trustVerificationCubit =
       TrustVerificationCubit();
-  static final AuthCubit authCubit = AuthCubit();
+  static final AuthCubit authCubit = AuthCubit(
+    onSessionStarted: () {
+    availabilityCubit.loadAvailability();
+    trustVerificationCubit.loadMine();
+    emergencyStatusCubit.fetch();
+  },
+    onSessionEnded: ()  {
+    availabilityCubit.reset();
+    trustVerificationCubit.reset();
+    emergencyStatusCubit.reset();
+  },
+  );
   static final EmergencyStatusCubit emergencyStatusCubit = EmergencyStatusCubit();
   static final AvailabilityCubit availabilityCubit = AvailabilityCubit(); // NEW
 
