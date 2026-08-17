@@ -13,6 +13,7 @@ import 'theme/app_theme.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'core/fcm_service.dart';
+import 'core/notification_service.dart';
 import 'cubits/emergency_status/emergency_status_cubit.dart';
 import 'cubits/availability/availability_cubit.dart';
 
@@ -20,6 +21,14 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+  // NEW — must run before any push can arrive, not lazily on first show().
+  // Background/killed-state notifications are displayed by Android itself
+  // using the channel_id Backend sends in the FCM payload; if that channel
+  // doesn't exist on the device yet (e.g. fresh install, app never
+  // foregrounded), Android can't route it and silently falls back to a
+  // generic channel/sound. Registering here at cold start closes that gap.
+  await NotificationService.instance.initialize();
 
   runApp(const EmergencyAuthApp());
 }

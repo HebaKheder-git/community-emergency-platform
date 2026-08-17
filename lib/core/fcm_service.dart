@@ -146,7 +146,12 @@ class FcmService {
     if (body.isEmpty) return;
 
     debugPrint('[FCM] foreground message type="$type" — showing');
-    NotificationService.instance.showGenericNotification(title: title, body: body);
+    // CHANGED: now passes `type` through so NotificationService can route
+    // this to the right Android channel (emergency_channel vs
+    // default_channel) — see notification_service.dart for the mapping.
+    // Previously this always used one hardcoded channel/sound for every
+    // non-chat type, so SOS alerts sounded identical to routine bookings.
+    NotificationService.instance.showGenericNotification(title: title, body: body, type: type);
 
     // TODO: once notification_id-based read tracking exists, mark this
     // as delivered/seen here too, not just on tap — check with Yosef
