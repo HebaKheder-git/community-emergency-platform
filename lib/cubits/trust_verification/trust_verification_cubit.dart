@@ -42,12 +42,16 @@ class TrustVerificationCubit extends Cubit<TrustVerificationState> {
   }
 
   /// First-time submission (POST /trust-verification).
+  ///
+  /// CHANGED — [facePhotoPath] and [idHoldingPhotoPath] are now two
+  /// distinct captures (previously the same file was passed for both).
   Future<void> submit({
     required String nationalId,
     required DateTime birthDate,
     required String idCardFrontPath,
     required String idCardBackPath,
     required String facePhotoPath,
+    required String idHoldingPhotoPath, // NEW
   }) async {
     emit(state.copyWith(status: TrustVerificationCubitStatus.submitting));
     try {
@@ -57,6 +61,7 @@ class TrustVerificationCubit extends Cubit<TrustVerificationState> {
         idCardFrontPath: idCardFrontPath,
         idCardBackPath: idCardBackPath,
         facePhotoPath: facePhotoPath,
+        idHoldingPhotoPath: idHoldingPhotoPath, // NEW
       );
       emit(state.copyWith(
         status: TrustVerificationCubitStatus.submitted,
@@ -73,12 +78,16 @@ class TrustVerificationCubit extends Cubit<TrustVerificationState> {
 
   /// Used both to edit a `pending` request and to resubmit after
   /// `rejected` (PUT-spoofed /trust-verification/me).
+  ///
+  /// CHANGED — [facePhotoPath] and [idHoldingPhotoPath] are now two
+  /// distinct captures (previously the same file was passed for both).
   Future<void> resubmit({
     required String nationalId,
     required DateTime birthDate,
     required String idCardFrontPath,
     required String idCardBackPath,
     required String facePhotoPath,
+    required String idHoldingPhotoPath, // NEW
   }) async {
     emit(state.copyWith(status: TrustVerificationCubitStatus.submitting));
     try {
@@ -88,6 +97,7 @@ class TrustVerificationCubit extends Cubit<TrustVerificationState> {
         idCardFrontPath: idCardFrontPath,
         idCardBackPath: idCardBackPath,
         facePhotoPath: facePhotoPath,
+        idHoldingPhotoPath: idHoldingPhotoPath, // NEW
       );
       emit(state.copyWith(
         status: TrustVerificationCubitStatus.submitted,

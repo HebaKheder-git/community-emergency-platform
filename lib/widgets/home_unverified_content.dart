@@ -17,6 +17,11 @@ class HomeUnverifiedContent extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
+        // NEW — guarantees this stays draggable (and therefore
+        // pull-to-refreshable, see HomeScreen._wrapScrollableWithRefresh)
+        // even on tall screens where this short content doesn't overflow
+        // and wouldn't otherwise need to scroll at all.
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

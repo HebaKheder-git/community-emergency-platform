@@ -70,6 +70,23 @@ import '../cubits/availability/availability_state.dart';
 // button sits next to the notification bell that opens the 4-tab
 // [EmergencyDashboardScreen] (My Reports / My Participations / Explore /
 // Received Requests).
+//
+// NEW (this revision): pull-to-refresh on the Home tab, across all three
+// states the tab can render:
+//  - Unverified / no-group states (HomeUnverifiedContent /
+//    HomeNotJoinedGroupContent) already build their own internal
+//    SafeArea > SingleChildScrollView, so they're wrapped with
+//    [_wrapScrollableWithRefresh] — a bare RefreshIndicator sitting above
+//    that existing scrollable.
+//  - The normal home content is a fixed-height Column (it has a centered
+//    `Expanded` SOS button) with no scrollable of its own, so it's wrapped
+//    with [_wrapFixedContentWithRefresh], which puts it inside a
+//    SingleChildScrollView sized to exactly the available viewport height —
+//    same visual layout as before, but now draggable enough for
+//    RefreshIndicator to trigger.
+// Pulling down in any of the three states re-fires every request that
+// feeds this tab (profile, home group, active-emergency status/case,
+// bookings, unread notification count, availability).
 // ════════════════════════════════════════════════════════════════════════════
 
 class HomeScreen extends StatefulWidget {
@@ -176,6 +193,70 @@ class _HomeScreenState extends State<HomeScreen>
     _reportCubit.loadMyCase();
   }
 
+  /// NEW — backs the pull-to-refresh gesture on every state the Home tab
+  /// can render. Re-fires all the requests that feed this tab. None of
+  /// these calls are awaited individually (some cubit methods return
+  /// `void`, not a `Future`, same as how they're already fired-and-forgotten
+  /// in initState), so this just kicks them all off together and gives them
+  /// a short moment to land before letting the indicator collapse — that
+  /// avoids the spinner disappearing instantly on a fast local rebuild
+  /// while requests are still in flight.
+  Future<void> _onRefreshHome() async {
+    _profileCubit.loadProfile();
+    _groupCubit.loadHomeGroup();
+    _refreshEmergencyStatus();
+    _bookingsCubit.loadMyBookings();
+    _notificationCubit.loadUnreadCount();
+    if (mounted) {
+      context.read<AvailabilityCubit>().loadAvailability();
+    }
+    await Future.delayed(const Duration(milliseconds: 600));
+  }
+
+  /// NEW — wraps content that already scrolls itself internally (e.g.
+  /// [HomeUnverifiedContent] / [HomeNotJoinedGroupContent], both of which
+  /// build their own `SafeArea(child: SingleChildScrollView(...))`). A bare
+  /// [RefreshIndicator] is enough here: its overscroll notification just
+  /// needs a `Scrollable` descendant to bubble up from, and these widgets
+  /// already provide exactly one. Deliberately does NOT add another
+  /// `SingleChildScrollView` around [child] — nesting two vertical
+  /// scrollables here would let the inner one win the gesture-arena and
+  /// swallow the drag before `RefreshIndicator` ever sees it.
+  Widget _wrapScrollableWithRefresh(Widget child) {
+    return RefreshIndicator(
+      onRefresh: _onRefreshHome,
+      color: AppColors.primaryRed,
+      child: child,
+    );
+  }
+
+  /// NEW — wraps Home-tab content that has NO scrollable of its own (the
+  /// normal home content is a fixed Column with a centered `Expanded` SOS
+  /// button), so it can still be pulled down to refresh.
+  /// `SizedBox(height: constraints.maxHeight, ...)` gives [child] the exact
+  /// same bounded height it already gets today as a direct tab child — so
+  /// `Expanded`/`Flexible` inside it keep working unchanged — while putting
+  /// it inside a `SingleChildScrollView` with `AlwaysScrollableScrollPhysics`
+  /// makes it draggable enough for [RefreshIndicator] to pick up the pull
+  /// gesture and show its spinner.
+  Widget _wrapFixedContentWithRefresh(Widget child) {
+    return RefreshIndicator(
+      onRefresh: _onRefreshHome,
+      color: AppColors.primaryRed,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: SizedBox(
+              height: constraints.maxHeight,
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   void _onSosPressed() {
     setState(() => _isSosPressing = false);
     _pulseController.stop();
@@ -246,26 +327,28 @@ class _HomeScreenState extends State<HomeScreen>
       builder: (context, authState) {
         final verified = authState.isTrusted;
         if (!verified) {
-          return HomeUnverifiedContent(
-            userName: _displayName,
-            onBellTap: () async { // CHANGED — was a single-expression arrow
-              final result = await Navigator.push<NotificationPopResult>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => MultiBlocProvider(
-                    providers: [
-                      BlocProvider.value(value: _notificationCubit),
-                      BlocProvider.value(value: _bookingsCubit),
-                    ],
-                    child: const NotificationsScreen(),
+          return _wrapScrollableWithRefresh( // NEW — pull-to-refresh
+            HomeUnverifiedContent(
+              userName: _displayName,
+              onBellTap: () async { // CHANGED — was a single-expression arrow
+                final result = await Navigator.push<NotificationPopResult>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => MultiBlocProvider(
+                      providers: [
+                        BlocProvider.value(value: _notificationCubit),
+                        BlocProvider.value(value: _bookingsCubit),
+                      ],
+                      child: const NotificationsScreen(),
+                    ),
                   ),
-                ),
-              );
-              if (result == NotificationPopResult.openMyServices && mounted) {
-                _onNavTap(_serviceProvidersTabIndex); // switch to the Service Providers tab
-                _openMyServicesSignal.value++;        // tell the already-mounted screen to open the sheet
-              }
-            },
+                );
+                if (result == NotificationPopResult.openMyServices && mounted) {
+                  _onNavTap(_serviceProvidersTabIndex); // switch to the Service Providers tab
+                  _openMyServicesSignal.value++;        // tell the already-mounted screen to open the sheet
+                }
+              },
+            ),
           );
         }
         return BlocBuilder<EmergencyGroupCubit, EmergencyGroupState>(
@@ -276,30 +359,33 @@ class _HomeScreenState extends State<HomeScreen>
               return const Center(child: CircularProgressIndicator());
             }
             if (checkStatus == HomeGroupCheckStatus.noGroup) {
-              return HomeNotJoinedGroupContent(
-                userName: _displayName,
-                onBellTap: () async { // CHANGED — was a single-expression arrow
-                  final result = await Navigator.push<NotificationPopResult>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => MultiBlocProvider(
-                        providers: [
-                          BlocProvider.value(value: _notificationCubit),
-                          BlocProvider.value(value: _bookingsCubit),
-                        ],
-                        child: const NotificationsScreen(),
+              return _wrapScrollableWithRefresh( // NEW — pull-to-refresh
+                HomeNotJoinedGroupContent(
+                  userName: _displayName,
+                  onBellTap: () async { // CHANGED — was a single-expression arrow
+                    final result = await Navigator.push<NotificationPopResult>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => MultiBlocProvider(
+                          providers: [
+                            BlocProvider.value(value: _notificationCubit),
+                            BlocProvider.value(value: _bookingsCubit),
+                          ],
+                          child: const NotificationsScreen(),
+                        ),
                       ),
-                    ),
-                  );
-                  if (result == NotificationPopResult.openMyServices && mounted) {
-                    _onNavTap(_serviceProvidersTabIndex); // switch to the Service Providers tab
-                    _openMyServicesSignal.value++;        // tell the already-mounted screen to open the sheet
-                  }
-                },
-                onSearchForGroupPressed: _onSearchForGroupPressed,
+                    );
+                    if (result == NotificationPopResult.openMyServices && mounted) {
+                      _onNavTap(_serviceProvidersTabIndex); // switch to the Service Providers tab
+                      _openMyServicesSignal.value++;        // tell the already-mounted screen to open the sheet
+                    }
+                  },
+                  onSearchForGroupPressed: _onSearchForGroupPressed,
+                ),
               );
             }
-            return SafeArea(
+            return _wrapFixedContentWithRefresh( // NEW — pull-to-refresh
+              SafeArea(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -567,6 +653,7 @@ class _HomeScreenState extends State<HomeScreen>
                     },
                   ),
                 ],
+              ),
               ),
             );
           },

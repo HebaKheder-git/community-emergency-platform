@@ -11,13 +11,29 @@
 // appended — matching exactly what's been tested in Postman.
 //
 // NOTE on required files: the Flutter step 1/2 screens always ask the user
-// to (re)capture all four images/photo, so submit() and resubmit() below
-// treat national_id, verification_birth_date, id_card_front, id_card_back
-// and the face photo as always required. The backend's "update pending"
-// request technically allows leaving images untouched (they're `disabled`
-// fields in that one Postman request), but there's no local file path to
-// reuse for an existing server-side image, so this simplified flow always
-// re-sends fresh captures on edit too.
+// to (re)capture all five images/photos, so submit() and resubmit() below
+// treat national_id, verification_birth_date, id_card_front, id_card_back,
+// verification_photo and holding_id_photo as always required. The
+// backend's "update pending" request technically allows leaving images
+// untouched (they're `disabled` fields in that one Postman request), but
+// there's no local file path to reuse for an existing server-side image,
+// so this simplified flow always re-sends fresh captures on edit too.
+//
+// CHANGED (this pass) — the app now captures two genuinely distinct
+// photos in Step 1 (a plain face photo and a separate "holding your ID"
+// photo), so each is sent under its own already-existing field:
+// [facePhotoPath] → `verification_photo`, [idHoldingPhotoPath] →
+// `holding_id_photo`. Previously the same selfie file was duplicated
+// under both keys because Step 1 only captured one photo.
+//
+// A note on "dedicated endpoint": the Postman collection this repository
+// was built from only exposes a single combined endpoint (POST
+// /trust-verification, or the PUT-spoofed /trust-verification/me) with
+// separate *fields* for these two images — there's no evidence of two
+// separate URL endpoints for them. If your backend has since added
+// distinct endpoints for the face photo and the ID-holding photo, let me
+// know their paths and I'll split submit()/resubmit() into separate calls
+// instead of two fields on one call.
 
 import 'package:dio/dio.dart';
 import '../core/api_client.dart';
@@ -52,16 +68,17 @@ class TrustVerificationRepository {
     required String idCardFrontPath,
     required String idCardBackPath,
     required String facePhotoPath,
+    required String idHoldingPhotoPath, // NEW
   }) async {
     return FormData.fromMap({
       'national_id': nationalId,
       'verification_birth_date': _formatDob(birthDate),
       'id_card_front': await MultipartFile.fromFile(idCardFrontPath),
       'id_card_back': await MultipartFile.fromFile(idCardBackPath),
-      // Same captured selfie sent under both keys — there is no separate
-      // "holding ID photo" step or field shown to the user in Flutter.
+      // CHANGED — each photo now goes to its own dedicated field instead
+      // of one selfie being duplicated under both keys.
       'verification_photo': await MultipartFile.fromFile(facePhotoPath),
-      'holding_id_photo': await MultipartFile.fromFile(facePhotoPath),
+      'holding_id_photo': await MultipartFile.fromFile(idHoldingPhotoPath),
     });
   }
 
@@ -74,6 +91,7 @@ class TrustVerificationRepository {
     required String idCardFrontPath,
     required String idCardBackPath,
     required String facePhotoPath,
+    required String idHoldingPhotoPath, // NEW
   }) async {
     final formData = await _buildFormData(
       nationalId: nationalId,
@@ -81,6 +99,7 @@ class TrustVerificationRepository {
       idCardFrontPath: idCardFrontPath,
       idCardBackPath: idCardBackPath,
       facePhotoPath: facePhotoPath,
+      idHoldingPhotoPath: idHoldingPhotoPath, // NEW
     );
     final res = await _api.postMultipart('/trust-verification', formData);
     return TrustVerificationModel.fromJson(res);
@@ -96,6 +115,7 @@ class TrustVerificationRepository {
     required String idCardFrontPath,
     required String idCardBackPath,
     required String facePhotoPath,
+    required String idHoldingPhotoPath, // NEW
   }) async {
     final formData = await _buildFormData(
       nationalId: nationalId,
@@ -103,6 +123,7 @@ class TrustVerificationRepository {
       idCardFrontPath: idCardFrontPath,
       idCardBackPath: idCardBackPath,
       facePhotoPath: facePhotoPath,
+      idHoldingPhotoPath: idHoldingPhotoPath, // NEW
     );
     formData.fields.add(const MapEntry('_method', 'PUT'));
     final res = await _api.postMultipart('/trust-verification/me', formData);

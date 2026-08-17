@@ -12,6 +12,10 @@ class AuthTextField extends StatefulWidget {
   final String? Function(String?)? validator;
   final ValueChanged<String>? onChanged;
   final Widget? trailing;
+  // NEW — lets callers opt a field into auto-capitalizing words (e.g. the
+  // sign-up name field), without changing behavior for every other field
+  // that doesn't pass it. Defaults to `none`, matching the old behavior.
+  final TextCapitalization textCapitalization;
 
   const AuthTextField({
     super.key,
@@ -23,6 +27,7 @@ class AuthTextField extends StatefulWidget {
     this.validator,
     this.onChanged,
     this.trailing,
+    this.textCapitalization = TextCapitalization.none, // NEW
   });
 
   @override
@@ -46,6 +51,7 @@ class _AuthTextFieldState extends State<AuthTextField> {
       keyboardType: widget.keyboardType,
       validator: widget.validator,
       onChanged: widget.onChanged,
+      textCapitalization: widget.textCapitalization, // NEW
       style: AppTextStyles.inputText,
       decoration: InputDecoration(
         prefixIcon: Icon(widget.icon, color: AppColors.textDark, size: 22),

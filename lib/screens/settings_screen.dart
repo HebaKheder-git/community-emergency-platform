@@ -7,12 +7,22 @@
 // EDITED — see notes near _onLogoutPressed / the "Reset password" tile
 // below for what's wired to the backend and why.
 //
+// EDITED (NEW) — "Apply to become a rescuer" is now wired to
+// POST /role-requests (see _onApplyRescuerTap below). That endpoint is
+// shared by every role type the backend supports (rescuer, group_admin,
+// publisher, instructor, seller, provider), so the tile stays hard-coded
+// to role_type: "rescuer" and is only shown while the signed-in user
+// doesn't already hold the rescuer role — see _hasRescuerRole. Once
+// submitted it's a pending request reviewed by staff; the app doesn't
+// poll for the outcome here (see help_support / notifications for that).
+//
 // Verification-dependent content (driven by VerificationStatus.instance):
 //  • Account header  — verified: red star badge · unverified: "!NOT Verified"
 //  • Account tiles   — verified: Edit profile, Reset password, Allow account
 //                       rating · unverified: Edit profile, Reset password,
 //                       Verify your account
-//  • Actions tiles   — verified: Apply to become a rescuer, Delete account,
+//  • Actions tiles   — verified: Apply to become a rescuer (hidden once the
+//                       user already has the rescuer role), Delete account,
 //                       Log out · unverified: Delete account, Log out
 //  Support & About and App settings, plus Delete account / Log out inside
 //  Actions, are written once and shared byte-for-byte between both states.
@@ -23,6 +33,8 @@
 //
 // Dialogs:
 //  • _AllowRatingDialog — toggle with explanation copy (designed to match)
+//  • _ApplyRescuerSheet — NEW — collects the doc link/experience the
+//    Submit Role Request endpoint requires before calling it
 
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
@@ -44,6 +56,7 @@ import 'terms_policies_screen.dart';
 import '../cubits/ratings/ratings_cubit.dart';
 import '../core/api_exception.dart';
 import '../cubits/emergency_group/emergency_group_cubit.dart';
+import '../repositories/role_request_repository.dart'; // NEW
 
 class SettingsScreen extends StatefulWidget {
   // CHANGED — no more selectedNavIndex/onNavTap params. This screen used
@@ -70,12 +83,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final bool _userSignedUpWithEmail = true;
   String _userEmail = '';
   final _tokenStorage = TokenStorage();
-  final _ratingsCubit = RatingsCubit(); 
+  final _ratingsCubit = RatingsCubit();
 
   // ── App settings ──────────────────────────────────────────────────────────
   String _selectedLanguage = 'English';
   final AuthRepository _authRepository = AuthRepository();
+  // NEW — backs the "Apply to become a rescuer" flow.
+  final RoleRequestRepository _roleRequestRepository = RoleRequestRepository();
   List<String> _roles = [];
+
+  // NEW — the Submit Role Request endpoint is generic across role types
+  // (rescuer, group_admin, publisher, instructor, seller, provider); this
+  // screen only ever submits role_type: "rescuer", so the tile that starts
+  // that flow should disappear once the user already holds the role.
+  // Role names aren't guaranteed to come back with consistent casing from
+  // the backend, hence the lowercase compare.
+  bool get _hasRescuerRole =>
+      _roles.map((r) => r.toLowerCase()).contains('rescuer');
+
   @override
   void initState() {
     super.initState();
@@ -273,6 +298,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  // NEW — "Apply to become a rescuer". Collects the fields
+  // POST /role-requests needs (submitted_docs, optional metadata), submits
+  // with role_type hard-coded to "rescuer", and surfaces the backend's
+  // message either way (including the 422 "already have a pending
+  // request" case, which arrives as a plain ApiException.message).
+  Future<void> _onApplyRescuerTap() async {
+    final input = await showModalBottomSheet<_RescuerApplicationInput>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => const _ApplyRescuerSheet(),
+    );
+    if (input == null || !mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      await _roleRequestRepository.submitRescuerRequest(
+        submittedDocs: input.submittedDocs,
+        yearsExperience: input.yearsExperience,
+        specialization: input.specialization,
+      );
+      if (!mounted) return;
+      Navigator.pop(context); // close the loading dialog
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Request submitted. You will be notified once reviewed.',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Something went wrong. Please try again.')),
+      );
+    }
+  }
+
   Future<void> _onLogoutPressed() async {
     final confirmed = await _showConfirmDialog(
       title: 'Log out',
@@ -406,13 +482,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // "Delete account" and "Log out" are shared — written
                   // once — for both verification states.
                   final actionTiles = <Widget>[
-                    if (isVerified) ...[
+                    // CHANGED — now also requires !_hasRescuerRole: the
+                    // Submit Role Request endpoint is shared across every
+                    // role type the backend supports, but this tile only
+                    // ever submits role_type: "rescuer", so it has no
+                    // reason to show once the user already holds that role.
+                    if (isVerified && !_hasRescuerRole) ...[
                       _SettingsTile(
                         icon: Icons.theater_comedy_outlined,
                         label: 'Apply to become a rescuer',
-                        onTap: () {
-                          // TODO: navigate to ApplyRoleScreen
-                        },
+                        onTap: _onApplyRescuerTap, // CHANGED — was a TODO stub
                       ),
                     ],
                     _SettingsTile(
@@ -675,6 +754,167 @@ class _AllowRatingDialogState extends State<_AllowRatingDialog> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Apply to become a rescuer — bottom sheet (NEW)
+//
+// Collects what POST /role-requests needs for role_type: "rescuer":
+// a required submitted_docs URL, plus optional years_experience /
+// specialization that get folded into metadata. Pops the collected values
+// back to _onApplyRescuerTap, which does the actual API call so this
+// widget stays purely about the form.
+// ════════════════════════════════════════════════════════════════════════════
+
+class _RescuerApplicationInput {
+  final String submittedDocs;
+  final int? yearsExperience;
+  final String? specialization;
+
+  const _RescuerApplicationInput({
+    required this.submittedDocs,
+    this.yearsExperience,
+    this.specialization,
+  });
+}
+
+class _ApplyRescuerSheet extends StatefulWidget {
+  const _ApplyRescuerSheet();
+
+  @override
+  State<_ApplyRescuerSheet> createState() => _ApplyRescuerSheetState();
+}
+
+class _ApplyRescuerSheetState extends State<_ApplyRescuerSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _docsController = TextEditingController();
+  final _experienceController = TextEditingController();
+  final _specializationController = TextEditingController();
+
+  @override
+  void dispose() {
+    _docsController.dispose();
+    _experienceController.dispose();
+    _specializationController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate()) return;
+    final years = _experienceController.text.trim();
+    final specialization = _specializationController.text.trim();
+    Navigator.pop(
+      context,
+      _RescuerApplicationInput(
+        submittedDocs: _docsController.text.trim(),
+        yearsExperience: years.isEmpty ? null : int.tryParse(years),
+        specialization: specialization.isEmpty ? null : specialization,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 20,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.borderGrey,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Apply to become a rescuer',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textDark,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Share a link to a certificate or credential and a bit about '
+              'your experience — our team will review it and get back to '
+              'you.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: AppColors.textGrey, height: 1.5),
+            ),
+            const SizedBox(height: 20),
+            TextFormField(
+              controller: _docsController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'Certificate / document URL',
+                hintText: 'https://…',
+                border: OutlineInputBorder(),
+              ),
+              validator: (value) {
+                final v = value?.trim() ?? '';
+                if (v.isEmpty) return 'Please add a link to your document.';
+                final uri = Uri.tryParse(v);
+                if (uri == null || !uri.isAbsolute) {
+                  return 'Please enter a valid URL.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _experienceController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Years of experience (optional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _specializationController,
+              decoration: const InputDecoration(
+                labelText: 'Specialization (optional)',
+                hintText: 'e.g. firefighting, first aid, water rescue',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: _submit,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryRed,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: const Text(
+                'Submit request',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
         ),
       ),
     );

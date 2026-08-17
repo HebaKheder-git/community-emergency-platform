@@ -1,14 +1,27 @@
 // EDITED — wired to POST /auth/register.
 //
-// Scenario/backend mismatch: /auth/register only accepts {name, email,
-// password, password_confirmation}. There is no phone-based registration
-// endpoint yet, so the Phone pill is kept in the UI (per your Figma) but
-// blocked at submit time with a clear message instead of silently being
-// sent as if it worked. Swap the TODO block for real phone support once
-// Yosef adds it.
-//
-// Google / Facebook buttons are left as TODOs, per your note that those
-// aren't implemented in the backend yet.
+// CHANGED (this revision):
+//  - Removed phone sign-up entirely (UI + validation). Email is now the
+//    only sign-up method, so ContactMethodToggle, the phone field, and
+//    the phone branch in _onSignUpPressed are all gone.
+//  - Removed the Google / Facebook buttons (SocialLoginRow) — neither is
+//    implemented on the backend.
+//  - Full Name field: auto-capitalizes the first letter and the first
+//    letter after each space, via `textCapitalization: TextCapitalization.words`.
+//    This mirrors standard mobile-keyboard "capitalize words" behavior —
+//    it's a typing convenience only (the user can still override it by
+//    tapping shift / typing lowercase), it is NOT enforced by validation.
+//    NOTE: if AuthTextField doesn't already forward a `textCapitalization`
+//    param to its inner TextFormField, it needs a small addition — see
+//    the chat message for the snippet.
+//  - Added a short note under the Full Name field explaining the name
+//    can't be changed later.
+//  - Email field: added a real format check (the same pattern the HTML5
+//    spec uses for <input type="email">), so obviously-fake addresses
+//    (no domain, no TLD, double dots, etc.) are rejected client-side.
+//  - Password field: added common password-strength rules (8+ characters,
+//    upper + lower case, a digit, a special character) instead of the
+//    old "6 characters, nothing else" check.
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -17,9 +30,7 @@ import '../cubits/auth/auth_cubit.dart';
 import '../cubits/auth/auth_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/auth_text_field.dart';
-import '../widgets/contact_method_toggle.dart';
 import '../widgets/primary_button.dart';
-import '../widgets/social_login_row.dart';
 import 'otp_verification_screen.dart';
 import 'login_screen.dart';
 
@@ -35,19 +46,28 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
-  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  ContactMethod _method = ContactMethod.email;
-
   bool get _showConfirmPassword => _passwordController.text.isNotEmpty;
+
+  // Same pattern browsers use for <input type="email"> (WHATWG HTML living
+  // standard) — a good balance between "rejects obviously fake addresses"
+  // and "doesn't reject real ones with unusual-but-valid characters".
+  static final RegExp _emailRegex = RegExp(
+    r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$",
+  );
+
+  static final RegExp _uppercaseRegex = RegExp(r'[A-Z]');
+  static final RegExp _lowercaseRegex = RegExp(r'[a-z]');
+  static final RegExp _digitRegex = RegExp(r'[0-9]');
+  static final RegExp _specialCharRegex =
+      RegExp(r'[!@#$%^&*(),.?:{}|<>_+\-=\[\]~`]');
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
-    _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -58,25 +78,29 @@ class _SignUpScreenState extends State<SignUpScreen> {
     return null;
   }
 
-  String? _validateContact(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return _method == ContactMethod.email
-          ? 'Please enter your email'
-          : 'Please enter your phone number';
-    }
-    if (_method == ContactMethod.email) {
-      final emailRegex = RegExp(r'^[\w.+-]+@[\w-]+\.[\w.-]+$');
-      if (!emailRegex.hasMatch(value)) return 'Enter a valid email address';
-    } else {
-      final phoneRegex = RegExp(r'^\+?[0-9]{8,15}$');
-      if (!phoneRegex.hasMatch(value)) return 'Enter a valid phone number';
+  String? _validateEmail(String? value) {
+    if (value == null || value.trim().isEmpty) return 'Please enter your email';
+    if (!_emailRegex.hasMatch(value.trim())) {
+      return 'Enter a valid email address';
     }
     return null;
   }
 
   String? _validatePassword(String? value) {
     if (value == null || value.isEmpty) return 'Please enter a password';
-    if (value.length < 6) return 'Password must be at least 6 characters';
+    if (value.length < 8) return 'Password must be at least 8 characters';
+    if (!_uppercaseRegex.hasMatch(value)) {
+      return 'Include at least one uppercase letter';
+    }
+    if (!_lowercaseRegex.hasMatch(value)) {
+      return 'Include at least one lowercase letter';
+    }
+    if (!_digitRegex.hasMatch(value)) {
+      return 'Include at least one number';
+    }
+    if (!_specialCharRegex.hasMatch(value)) {
+      return 'Include at least one special character (e.g. ! @ # ?)';
+    }
     return null;
   }
 
@@ -88,15 +112,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   void _onSignUpPressed(BuildContext context) {
     if (!_formKey.currentState!.validate()) return;
-
-    if (_method == ContactMethod.phone) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Sign up with phone isn\'t available yet — please use email.'),
-        ),
-      );
-      return;
-    }
 
     context.read<AuthCubit>().register(
           name: _nameController.text.trim(),
@@ -164,32 +179,24 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         hintText: 'Your name',
                         icon: Icons.person_outline,
                         validator: _validateName,
+                        textCapitalization: TextCapitalization.words,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        "This name will be used across the app and can't be changed later.",
+                        style: AppTextStyles.footerText,
                       ),
                       const SizedBox(height: AppSpacing.fieldGap),
 
-                      ContactMethodToggle(
-                        selected: _method,
-                        onChanged: (method) => setState(() => _method = method),
-                      ),
+                      const Text('Email', style: AppTextStyles.fieldLabel),
                       const SizedBox(height: AppSpacing.smallGap),
-                      if (_method == ContactMethod.email)
-                        AuthTextField(
-                          key: const ValueKey('email_field'),
-                          controller: _emailController,
-                          hintText: 'Your email',
-                          icon: Icons.email_outlined,
-                          keyboardType: TextInputType.emailAddress,
-                          validator: _validateContact,
-                        )
-                      else
-                        AuthTextField(
-                          key: const ValueKey('phone_field'),
-                          controller: _phoneController,
-                          hintText: 'Your phone number',
-                          icon: Icons.phone_outlined,
-                          keyboardType: TextInputType.phone,
-                          validator: _validateContact,
-                        ),
+                      AuthTextField(
+                        controller: _emailController,
+                        hintText: 'Your email',
+                        icon: Icons.email_outlined,
+                        keyboardType: TextInputType.emailAddress,
+                        validator: _validateEmail,
+                      ),
                       const SizedBox(height: AppSpacing.fieldGap),
 
                       const Text('Password', style: AppTextStyles.fieldLabel),
@@ -201,6 +208,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         obscureText: true,
                         validator: _validatePassword,
                         onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Use 8+ characters with uppercase, lowercase, a number, and a symbol.',
+                        style: AppTextStyles.footerText,
                       ),
 
                       AnimatedSwitcher(
@@ -224,15 +236,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         label: 'Sign up',
                         isLoading: isLoading,
                         onPressed: () => _onSignUpPressed(context),
-                      ),
-                      const SizedBox(height: 24),
-                      SocialLoginRow(
-                        onGooglePressed: () {
-                          // TODO: not implemented in backend yet.
-                        },
-                        onFacebookPressed: () {
-                          // TODO: not implemented in backend yet.
-                        },
                       ),
                       const SizedBox(height: 24),
                       Center(

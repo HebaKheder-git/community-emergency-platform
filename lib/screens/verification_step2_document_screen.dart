@@ -1,20 +1,25 @@
 // lib/screens/verification_step2_document_screen.dart
 //
-// EDITED — wired to the actual submission.
+// EDITED (this pass) — now receives TWO distinct photos from Step 1
+// instead of one reused photo:
+//   • facePhotoPath        — plain face photo
+//   • idHoldingPhotoPath   — photo of the user holding their ID card
+// Both are forwarded to TrustVerificationCubit.submit()/resubmit() as
+// separate values, which the repository now sends to their own dedicated
+// form fields (`verification_photo` and `holding_id_photo` respectively)
+// instead of duplicating one file under both keys.
 //
+// (Everything below this was already true and is unchanged:)
 // - Whatever document type the user picks (ID Card / Passport / Driver's
 //   License), the front image is always sent as `id_card_front` and the
 //   back image as `id_card_back` — the API only has one document slot.
-// - Both front AND back are now required to proceed (previously either
-//   one alone was enough) since the backend needs both.
+// - Both front AND back are required to proceed.
 // - Step 3 (location) doesn't have a backend endpoint wired yet, so
 //   pressing the button here submits everything gathered in Steps 1 + 2
 //   directly (POST /trust-verification, or the PUT-spoofed edit/resubmit
 //   endpoint when [isEditing] is true) and goes straight to
 //   VerificationPendingScreen — skipping VerificationStep3LocationScreen
-//   entirely for now. Re-insert step 3 into this flow once its fields have
-//   a real endpoint (send me that screen's code when you're ready to wire
-//   it and I'll thread it back in without disturbing this).
+//   entirely for now.
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -35,12 +40,14 @@ class VerificationStep2DocumentScreen extends StatefulWidget {
   final String nationalId;
   final DateTime birthDate;
   final String facePhotoPath;
+  final String idHoldingPhotoPath; // NEW
 
   const VerificationStep2DocumentScreen({
     super.key,
     required this.nationalId,
     required this.birthDate,
     required this.facePhotoPath,
+    required this.idHoldingPhotoPath, // NEW
     this.isEditing = false,
   });
 
@@ -59,7 +66,6 @@ class _VerificationStep2DocumentScreenState
 
   final _picker = ImagePicker();
 
-  // CHANGED — both sides are now required (was: either one alone).
   bool get _canProceed =>
       _selectedDoc != null && _frontImage != null && _backImage != null;
 
@@ -84,9 +90,7 @@ class _VerificationStep2DocumentScreenState
     });
   }
 
-  // CHANGED — submits the request instead of navigating to Step 3 (see the
-  // file header note above for why).
-  void _onSubmitPressed(BuildContext context){
+  void _onSubmitPressed(BuildContext context) {
     if (!_canProceed) return;
     final cubit = context.read<TrustVerificationCubit>();
     if (widget.isEditing) {
@@ -96,6 +100,7 @@ class _VerificationStep2DocumentScreenState
         idCardFrontPath: _frontImage!.path,
         idCardBackPath: _backImage!.path,
         facePhotoPath: widget.facePhotoPath,
+        idHoldingPhotoPath: widget.idHoldingPhotoPath, // NEW
       );
     } else {
       cubit.submit(
@@ -104,6 +109,7 @@ class _VerificationStep2DocumentScreenState
         idCardFrontPath: _frontImage!.path,
         idCardBackPath: _backImage!.path,
         facePhotoPath: widget.facePhotoPath,
+        idHoldingPhotoPath: widget.idHoldingPhotoPath, // NEW
       );
     }
   }
@@ -230,8 +236,8 @@ class _VerificationStep2DocumentScreenState
                       label: widget.isEditing ? 'Resubmit' : 'Submit',
                       isLoading: isSubmitting,
                       enabled: _canProceed,
-                      onPressed: () => 
-                      _onSubmitPressed(context),
+                      onPressed: () =>
+                          _onSubmitPressed(context),
                     ),
                   ),
                 ],

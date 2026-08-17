@@ -1,13 +1,36 @@
 // lib/screens/verification_step1_personal_info_screen.dart
 //
-// EDITED — added National ID + face-photo capture so this step now feeds
-// everything the backend needs from steps 1+2 combined:
-// national_id, verification_birth_date, and a single face photo that gets
-// sent under BOTH `verification_photo` and `holding_id_photo` — the user
-// never sees or fills a second "holding ID" field for that.
+// EDITED (this pass):
+//  - REMOVED First Name / Last Name fields entirely — they were never sent
+//    to the backend (confirmed: the old _onNextPressed() never forwarded
+//    them to Step 2), so they were dead UI. Nothing downstream needs to
+//    change because of this removal.
+//  - REPLACED the single "face photo" capture with TWO required,
+//    camera-only captures:
+//      1. _facePhoto        — straight face photo (front camera)
+//      2. _idHoldingPhoto   — photo of the user holding their ID card
+//                             (front camera, so they can see themselves
+//                             holding the card up while shooting)
+//    Both use ImagePicker(source: ImageSource.camera) — there is
+//    deliberately NO gallery option, so a picked image is always a fresh
+//    camera capture.
+//  - These two photos are now passed to Step 2 as two DISTINCT paths
+//    (facePhotoPath / idHoldingPhotoPath) instead of one path reused for
+//    both `verification_photo` and `holding_id_photo`. Each is meant to be
+//    submitted to its own dedicated API endpoint rather than bundled into
+//    one multipart request under two field names.
 //
-// First/Last name stay exactly as before in the UI and are still NEVER
-// sent to the backend (the API doesn't accept them yet).
+//    ⚠️ DOWNSTREAM TODO — NOT done in this file, needs the following
+//    files to do correctly (their content wasn't available to edit here):
+//      • lib/screens/verification_step2_document_screen.dart
+//          — its constructor currently takes a single `facePhotoPath`;
+//            it needs a second required `idHoldingPhotoPath` param.
+//      • lib/cubits/trust_verification/trust_verification_cubit.dart
+//      • lib/repositories/trust_verification_repository.dart
+//          — wherever the multipart submit call is built, it needs to
+//            call two separate endpoints (one per photo) instead of
+//            attaching both under verification_photo / holding_id_photo
+//            in a single request.
 //
 // [isEditing] is passed in as true when this screen is reached from
 // VerificationPromptCard while a request is already `pending`/`rejected`,
@@ -36,9 +59,7 @@ class _VerificationStep1PersonalInfoScreenState
     extends State<VerificationStep1PersonalInfoScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _firstNameController = TextEditingController();
-  final _lastNameController = TextEditingController();
-  final _nationalIdController = TextEditingController(); // NEW
+  final _nationalIdController = TextEditingController();
   final _dayController = TextEditingController();
   final _monthController = TextEditingController();
   final _yearController = TextEditingController();
@@ -47,10 +68,13 @@ class _VerificationStep1PersonalInfoScreenState
   final _monthFocus = FocusNode();
   final _yearFocus = FocusNode();
 
-  final _picker = ImagePicker(); // NEW
-  File? _facePhoto; // NEW — sent as both verification_photo & holding_id_photo
+  final _picker = ImagePicker();
 
-  bool _dobTouched = false; // shows the DOB warning once any DOB field is touched
+  // NEW — two distinct, required, camera-only captures.
+  File? _facePhoto; // sent to the face-photo endpoint
+  File? _idHoldingPhoto; // sent to the holding-ID-photo endpoint
+
+  bool _dobTouched = false; // shows the DOB tip once any DOB field is touched
 
   @override
   void initState() {
@@ -68,8 +92,6 @@ class _VerificationStep1PersonalInfoScreenState
 
   @override
   void dispose() {
-    _firstNameController.dispose();
-    _lastNameController.dispose();
     _nationalIdController.dispose();
     _dayController.dispose();
     _monthController.dispose();
@@ -80,8 +102,8 @@ class _VerificationStep1PersonalInfoScreenState
     super.dispose();
   }
 
-  // NEW — captures the "straight face photo" via the front camera, just to
-  // confirm the user is a real human. Not shown/reused anywhere else.
+  // Captures the plain face photo via the front camera — confirms the user
+  // is a real human. Camera only; no gallery picker is wired up.
   Future<void> _pickFacePhoto() async {
     final picked = await _picker.pickImage(
       source: ImageSource.camera,
@@ -91,11 +113,22 @@ class _VerificationStep1PersonalInfoScreenState
     setState(() => _facePhoto = File(picked.path));
   }
 
+  // NEW — captures a second, separate photo: the user holding their ID
+  // card up to the camera. Also camera-only (front camera, so the user can
+  // see themselves and the card while framing the shot).
+  Future<void> _pickIdHoldingPhoto() async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.camera,
+      preferredCameraDevice: CameraDevice.front,
+    );
+    if (picked == null) return;
+    setState(() => _idHoldingPhoto = File(picked.path));
+  }
+
   bool get _canProceed {
-    return _firstNameController.text.trim().isNotEmpty &&
-        _lastNameController.text.trim().isNotEmpty &&
-        _nationalIdController.text.trim().isNotEmpty && // NEW
-        _facePhoto != null && // NEW
+    return _nationalIdController.text.trim().isNotEmpty &&
+        _facePhoto != null &&
+        _idHoldingPhoto != null && // NEW
         _dayController.text.trim().isNotEmpty &&
         _monthController.text.trim().isNotEmpty &&
         _yearController.text.trim().length == 4;
@@ -103,7 +136,7 @@ class _VerificationStep1PersonalInfoScreenState
 
   void _onNextPressed() {
     if (!_formKey.currentState!.validate()) return;
-    if (_facePhoto == null) return; // guarded by _canProceed already
+    if (_facePhoto == null || _idHoldingPhoto == null) return; // guarded by _canProceed already
 
     final birthDate = DateTime(
       int.parse(_yearController.text),
@@ -119,6 +152,7 @@ class _VerificationStep1PersonalInfoScreenState
           nationalId: _nationalIdController.text.trim(),
           birthDate: birthDate,
           facePhotoPath: _facePhoto!.path,
+          idHoldingPhotoPath: _idHoldingPhoto!.path, // NEW — was previously reused facePhotoPath
         ),
       ),
     );
@@ -146,35 +180,7 @@ class _VerificationStep1PersonalInfoScreenState
                       const VerificationStepIndicator(currentStep: 1),
                       const SizedBox(height: 32),
 
-                      // ── First Name ──────────────────────────────────────
-                      const Text('First Name', style: _labelStyle),
-                      const SizedBox(height: 8),
-                      _buildNameField(
-                        controller: _firstNameController,
-                        hint: 'Your name',
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Please enter your first name'
-                            : null,
-                      ),
-                      const SizedBox(height: 6),
-                      _buildNameWarning(),
-                      const SizedBox(height: 20),
-
-                      // ── Last Name ───────────────────────────────────────
-                      const Text('Last Name', style: _labelStyle),
-                      const SizedBox(height: 8),
-                      _buildNameField(
-                        controller: _lastNameController,
-                        hint: 'Your name',
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Please enter your last name'
-                            : null,
-                      ),
-                      const SizedBox(height: 6),
-                      _buildNameWarning(),
-                      const SizedBox(height: 20),
-
-                      // ── National ID ─────────────────────────────────── NEW
+                      // ── National ID ──────────────────────────────────────
                       const Text('National ID', style: _labelStyle),
                       const SizedBox(height: 8),
                       _buildNameField(
@@ -198,20 +204,24 @@ class _VerificationStep1PersonalInfoScreenState
                       _buildDobRow(),
                       const SizedBox(height: 6),
 
+                      // CHANGED — tip now explains DOB is used for
+                      // verification purposes only, not that it's locked
+                      // in place.
                       AnimatedSwitcher(
                         duration: const Duration(milliseconds: 200),
                         child: _dobTouched
                             ? _buildInfoText(
                                 key: const ValueKey('dob_warning'),
-                                text: 'Your date of birth can only be changed ',
-                                bold: 'once',
-                                suffix: ' after verification. Enter it carefully!',
+                                text: 'Your date of birth is used only to ',
+                                bold: 'verify your identity',
+                                suffix:
+                                    ' and confirm you meet age requirements — it isn\'t published on your profile.',
                               )
                             : const SizedBox.shrink(key: ValueKey('dob_empty')),
                       ),
                       const SizedBox(height: 28),
 
-                      // ── Face photo ──────────────────────────────────── NEW
+                      // ── Face photo ───────────────────────────────────────
                       const Text('Face Photo', style: _labelStyle),
                       const SizedBox(height: 6),
                       _buildInfoText(
@@ -221,7 +231,32 @@ class _VerificationStep1PersonalInfoScreenState
                             '. Kept private and never shown to other members.',
                       ),
                       const SizedBox(height: 12),
-                      Center(child: _buildFacePhotoBox()),
+                      Center(
+                        child: _buildPhotoBox(
+                          photo: _facePhoto,
+                          onTap: _pickFacePhoto,
+                          icon: Icons.face_retouching_natural,
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+
+                      // ── Photo holding ID ─────────────────────────────── NEW
+                      const Text('Photo Holding Your ID', style: _labelStyle),
+                      const SizedBox(height: 6),
+                      _buildInfoText(
+                        text: "Hold your ID card next to your face and ",
+                        bold: "take a photo with your camera",
+                        suffix:
+                            '. Gallery uploads aren\'t accepted for this step.',
+                      ),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: _buildPhotoBox(
+                          photo: _idHoldingPhoto,
+                          onTap: _pickIdHoldingPhoto,
+                          icon: Icons.badge_outlined,
+                        ),
+                      ),
 
                       const SizedBox(height: 40),
                     ],
@@ -252,9 +287,15 @@ class _VerificationStep1PersonalInfoScreenState
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  Widget _buildFacePhotoBox() {
+  // Generic circular photo capture box, reused for both the face photo and
+  // the ID-holding photo.
+  Widget _buildPhotoBox({
+    required File? photo,
+    required VoidCallback onTap,
+    required IconData icon,
+  }) {
     return GestureDetector(
-      onTap: _pickFacePhoto,
+      onTap: onTap,
       child: Container(
         width: 140,
         height: 140,
@@ -264,13 +305,9 @@ class _VerificationStep1PersonalInfoScreenState
           color: AppColors.background,
         ),
         child: ClipOval(
-          child: _facePhoto != null
-              ? Image.file(_facePhoto!, fit: BoxFit.cover)
-              : const Icon(
-                  Icons.face_retouching_natural,
-                  size: 48,
-                  color: AppColors.textGrey,
-                ),
+          child: photo != null
+              ? Image.file(photo, fit: BoxFit.cover)
+              : Icon(icon, size: 48, color: AppColors.textGrey),
         ),
       ),
     );
@@ -314,14 +351,6 @@ class _VerificationStep1PersonalInfoScreenState
           borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
         ),
       ),
-    );
-  }
-
-  Widget _buildNameWarning() {
-    return _buildInfoText(
-      text: 'Your name can only be changed ',
-      bold: 'once',
-      suffix: ' after verification. Enter it carefully!',
     );
   }
 
