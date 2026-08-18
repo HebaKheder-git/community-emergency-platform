@@ -171,6 +171,7 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<void> fetchMe() async {
+    final previousState = state; // CHANGED — fall back to this on a non-401 failure
     emit(state.copyWith(status: AuthStatus.loading));
     try {
       final me = await _repository.getMe();
@@ -180,7 +181,18 @@ class AuthCubit extends Cubit<AuthState> {
         permissions: me.permissions,
       ));
     } on ApiException catch (e) {
-      emit(state.copyWith(status: AuthStatus.failure, errorMessage: e.message));
+      // CHANGED — only a confirmed 401 means the backend actually rejected
+      // the token (expired/revoked). Everything else an ApiException can
+      // carry here — no connection, timeout, 5xx — says nothing about
+      // whether the token is still good, and was wrongly forcing a logout
+      // while offline. Only emit `failure` (which main.dart reads as "log
+      // out") for a real 401; otherwise restore the AuthState we had before
+      // this call, i.e. keep using the session we already have.
+      if (e.statusCode == 401) {
+        emit(state.copyWith(status: AuthStatus.failure, errorMessage: e.message));
+      } else {
+        emit(previousState);
+      }
     }
   }
 }

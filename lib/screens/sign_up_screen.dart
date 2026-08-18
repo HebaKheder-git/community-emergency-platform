@@ -121,6 +121,43 @@ class _SignUpScreenState extends State<SignUpScreen> {
         );
   }
 
+
+   Widget _buildInfoText({
+    Key? key,
+    required String text,
+    required String bold,
+    required String suffix,
+  }) {
+    return Row(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 2),
+          child: Icon(Icons.info_outline,
+              size: 14, color: AppColors.textGrey),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: RichText(
+            text: TextSpan(
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.textGrey, height: 1.4),
+              children: [
+                TextSpan(text: text),
+                TextSpan(
+                  text: bold,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                TextSpan(text: suffix),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
@@ -182,9 +219,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         textCapitalization: TextCapitalization.words,
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        "This name will be used across the app and can't be changed later.",
-                        style: AppTextStyles.footerText,
+                      _buildInfoText(
+                        text: 'This name will be used across the app' ,
+                        bold: 'and cannot be changed later',
+                        suffix: '',
                       ),
                       const SizedBox(height: AppSpacing.fieldGap),
 
@@ -210,10 +248,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         onChanged: (_) => setState(() {}),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        'Use 8+ characters with uppercase, lowercase, a number, and a symbol.',
-                        style: AppTextStyles.footerText,
-                      ),
 
                       AnimatedSwitcher(
                         duration: const Duration(milliseconds: 200),

@@ -60,6 +60,7 @@ import '../models/location.dart';
 import '../cubits/ratings/ratings_cubit.dart';
 import '../cubits/ratings/ratings_state.dart';
 import '../widgets/rating_stars.dart';
+import '../core/token_storage.dart';
 
 // Certificates have no backend endpoint yet — still mocked.
 const String _mockCertificates = 'None';
@@ -108,9 +109,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _locationCubit = LocationCubit()..loadLocation();
     _ratingsCubit = RatingsCubit(); // NEW
     if (widget.groupId != null) {
-      _ratingsCubit.loadMyStats(widget.groupId!); // CHANGED — was in didChangeDependencies
+      _loadMyRatings();
     }
   }
+
+  Future<void> _loadMyRatings() async {
+  final myId = await TokenStorage().readId();
+  if (!mounted || myId == null) return;
+  _ratingsCubit.loadForMember(userId: myId, groupId: widget.groupId!, myUserId: myId);
+}
 
   @override
   void dispose() {
@@ -740,50 +747,36 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                           const SizedBox(height: 8),
                                           BlocBuilder<RatingsCubit, RatingsState>(
                                             builder: (context, ratingsState) {
-                                              final stats = ratingsState.myStats;
-                                              final loading = ratingsState.status ==
-                                                      RatingsStatus.loading &&
-                                                  stats == null;
+                                              final loading = ratingsState.status == RatingsStatus.loading;
+                                              final summary = ratingsState.memberSummary;
                                               return _ReadOnlyField(
                                                 child: loading
                                                     ? const Center(
                                                         child: SizedBox(
                                                           width: 20,
                                                           height: 20,
-                                                          child: CircularProgressIndicator(
-                                                              strokeWidth: 2),
+                                                          child: CircularProgressIndicator(strokeWidth: 2),
                                                         ),
                                                       )
-                                                    : stats == null
-                                                        ? const Text(
-                                                            'No rating data yet',
-                                                            style: TextStyle(
-                                                                color: AppColors.hintGrey),
-                                                          )
-                                                        : Row(
-                                                            mainAxisAlignment:
-                                                                MainAxisAlignment.spaceBetween,
-                                                            children: [
-                                                              Text(
-                                                                stats.total == 0 ? '—' : stats.average!.toStringAsFixed(1),
-                                                                style: const TextStyle(
-                                                                  fontSize: 18,
-                                                                  fontWeight: FontWeight.w700,
-                                                                  color: AppColors.primaryRed,
-                                                                ),
-                                                              ),
-                                                              const SizedBox(width: 8),
-                                                              RatingStarsDisplay(
-                                                                  value: stats.starValue,
-                                                                  size: 22),
-                                                              Text(
-                                                                '${stats.total} rating${stats.total == 1 ? '' : 's'}',
-                                                                style: const TextStyle(
-                                                                    fontSize: 14,
-                                                                    color: AppColors.textGrey),
-                                                              ),
-                                                            ],
+                                                    : Row(
+                                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                        children: [
+                                                          Text(
+                                                            summary.total == 0 ? '—' : summary.average!.toStringAsFixed(1),
+                                                            style: const TextStyle(
+                                                              fontSize: 18,
+                                                              fontWeight: FontWeight.w700,
+                                                              color: AppColors.textDark, // was primaryRed
+                                                            ),
                                                           ),
+                                                          const SizedBox(width: 8),
+                                                          RatingStarsDisplay(value: summary.starValue, size: 22),
+                                                          Text(
+                                                            summary.total == 0 ? 'No ratings yet' : '${summary.total} rating${summary.total == 1 ? '' : 's'}',
+                                                            style: const TextStyle(fontSize: 14, color: AppColors.textGrey),
+                                                          ),
+                                                        ],
+                                                      ),
                                               );
                                             },
                                           ),

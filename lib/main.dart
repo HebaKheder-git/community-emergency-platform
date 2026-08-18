@@ -29,7 +29,7 @@ Future<void> main() async {
   // foregrounded), Android can't route it and silently falls back to a
   // generic channel/sound. Registering here at cold start closes that gap.
   await NotificationService.instance.initialize();
-
+  
   runApp(const EmergencyAuthApp());
 }
 
@@ -102,6 +102,16 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
     if (!hasToken) return; // sitting on SignUp/Login — nothing to refresh
 
     await EmergencyAuthApp.authCubit.fetchMe();
+
+    // CHANGED — now that fetchMe() only lands on AuthStatus.failure for a
+    // confirmed 401, it's safe to trust here too. We still don't force a
+    // navigation (HomeScreen was already built — see KNOWN LIMITATION
+    // below), but we do clear the now-invalid token so the NEXT cold start
+    // sends the user to SignUp instead of sitting on a dead token.
+    if (EmergencyAuthApp.authCubit.state.status == AuthStatus.failure) {
+      await TokenStorage().clearAll();
+    }
+    
     await EmergencyAuthApp.trustVerificationCubit.loadMine();
     await EmergencyAuthApp.emergencyStatusCubit.fetch();
     await EmergencyAuthApp.availabilityCubit.loadAvailability();
@@ -132,7 +142,10 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
     // don't hit /me twice for the same purpose.
     await EmergencyAuthApp.authCubit.fetchMe();
     if (EmergencyAuthApp.authCubit.state.status == AuthStatus.failure) {
-      // Token expired/revoked server-side — clear it and send to sign up.
+      // CHANGED — fetchMe() now only reaches AuthStatus.failure on a
+      // confirmed 401 (network errors/timeouts/5xx fall back to the previous
+      // AuthState instead — see AuthCubit.fetchMe()). So getting here means
+      // the token really was rejected, not just "couldn't reach the server."
       await TokenStorage().clearAll();
       return false;
     }
@@ -174,7 +187,7 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
           value: EmergencyAuthApp.availabilityCubit,
         ),
        ],
-       child: MaterialApp(
+       child: MaterialApp( 
               title: 'Soteria – Emergency Response',
               debugShowCheckedModeBanner: false,
   
@@ -190,22 +203,22 @@ class _EmergencyAuthAppState extends State<EmergencyAuthApp> with WidgetsBinding
                // spinner-until-ready behavior as before, for every launch
                // after the first.
               home: FutureBuilder<bool>(
-            future: OnboardingPreferences.hasSeenOnboarding(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                // Local prefs read only — effectively instant. Blank
-                // white just avoids a flash of unrelated UI while we
-                // wait the few milliseconds this takes.
-                return const Scaffold(backgroundColor: Colors.white);
-              }
-              final seenOnboarding = snapshot.data ?? false;
-              if (!seenOnboarding) {
-                return const SplashScreen(duration: Duration(seconds: 4));
-              }
-              return _SessionGate(hasValidSession: _hasValidSession);
-          },
+                future: OnboardingPreferences.hasSeenOnboarding(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    // Local prefs read only — effectively instant. Blank
+                    // white just avoids a flash of unrelated UI while we
+                    // wait the few milliseconds this takes.
+                    return const Scaffold(backgroundColor: Colors.white);
+                  }
+                  final seenOnboarding = snapshot.data ?? false;
+                  if (!seenOnboarding) {
+                    return const SplashScreen(duration: Duration(seconds: 4));
+                  }
+                  return _SessionGate(hasValidSession: _hasValidSession);
+               },
+              ),
         ),
-      ),
     );
   }
 }
