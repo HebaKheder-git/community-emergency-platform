@@ -8,7 +8,8 @@
 /// [fieldErrors] is populated only when the backend returns a 422 with an
 /// `errors` map (form validation). Otherwise it's empty and [message] is the
 /// only thing you show the user.
-///
+
+
 /// CHANGED — added [errorCode]. The emergency endpoints add a machine
 /// readable `error_code` field on top of the usual shape for *business*
 /// rule violations (USER_HAS_ACTIVE_EMERGENCY, EMERGENCY_QUOTA_COMPLETED,

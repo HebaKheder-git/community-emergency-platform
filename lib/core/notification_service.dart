@@ -15,26 +15,7 @@
 //     group_chat_message   -> chat_channel       (chat_sound)
 //     anything else (8 other types) -> default_channel (system default sound)
 //
-// ⚠️ SCOPE: Android only, per explicit request — iOS sound differentiation
-// is intentionally NOT implemented here. The existing single Darwin sound
-// file/behavior is left exactly as it was; revisit only if iOS support is
-// ever prioritized.
 //
-// ⚠️ A channel's sound is locked in the first time that channel ID is
-// created on a given device. If you swap emergency_sound.mp3 /
-// chat_sound.mp3 for a different file later, the OLD sound keeps playing
-// on devices that already created the channel — you'd need to bump the
-// channel id (e.g. 'emergency_channel_v2') AND get Backend to send the new
-// id, or have the user uninstall/reinstall. Fine for now since these are
-// the first sounds ever set.
-//
-// ⚠️ SCOPE FLAG (unchanged from before): local notifications shown via
-// this service only fire while the Flutter process is alive. Pushes that
-// must arrive while the app is fully killed rely on Android displaying the
-// FCM `notification` block itself, using whichever channel_id Backend
-// sent — which is exactly why the channels below must already be
-// registered (see initialize() call site in main.dart) before any push
-// can arrive, not just before the user opens a screen that shows one.
 
 import 'dart:io';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -48,9 +29,7 @@ class NotificationService {
   bool _initialized = false;
 
   // Channel IDs — MUST match Backend's FirebaseService::resolveAndroidChannelId()
-  // exactly (section 4.2 of Yosef's doc). Do not rename without confirming
-  // with him first — a mismatch means Android can't find the channel and
-  // falls back to a generic default, silently.
+  // exactly (section 4.2 of Yosef's doc).
   static const String _emergencyChannelId = 'emergency_channel';
   static const String _chatChannelId = 'chat_channel';
   static const String _defaultChannelId = 'default_channel';
@@ -63,10 +42,6 @@ class NotificationService {
   static const String _chatChannelDescription = 'إشعارات شات الغروب';
   static const String _defaultChannelDescription = 'خدمات، حجوزات، توثيق';
 
-  /// Android: filenames WITHOUT extension. Must exist at
-  /// android/app/src/main/res/raw/emergency_sound.mp3 and
-  /// android/app/src/main/res/raw/chat_sound.mp3 respectively.
-  /// (Android resource names: lowercase letters/digits/underscores only.)
   static const String _emergencySoundResourceName = 'emergency_sound';
   static const String _chatSoundResourceName = 'chat_sound';
   // default_channel intentionally has NO custom sound resource — falls
@@ -128,8 +103,7 @@ class NotificationService {
   }
 
   /// Maps a backend `data.type` value to the Android channel it belongs to.
-  /// MUST mirror Backend's FirebaseService::resolveAndroidChannelId() —
-  /// see sections 4.2 / 5.2 of Yosef's FCM sounds doc. Exposed as public
+  /// MUST mirror Backend's FirebaseService::resolveAndroidChannelId() , Exposed as public
   /// static so other files (e.g. FcmService) can reuse the same mapping
   /// instead of re-implementing it.
   static String channelIdForType(String? type) {

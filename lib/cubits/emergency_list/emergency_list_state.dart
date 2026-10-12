@@ -3,16 +3,6 @@ import '../../models/emergency_case.dart';
 
 enum EmergencyListSource { myReports, myParticipations, explore }
 
-/// The sub-filter chips from the spec: NEW / IN_PROGRESS / CAPACITY_REACHED
-/// / FINISHED, plus an "All" chip. FINISHED maps to `status_group=closed`
-/// (covers both `resolved` and `false`, since the backend doesn't have a
-/// single literal status for "finished").
-/// The sub-filter chips from the spec: NEW / IN_PROGRESS / CAPACITY_REACHED
-/// / FINISHED, plus an "All" chip. FINISHED maps to `status_group=closed`
-/// (covers both `resolved` and `false`, since the backend doesn't have a
-/// single literal status for "finished"). Each case within Finished shows
-/// its own Resolved / CancelledByAdmin indicator via EmergencyStatusBadge
-/// (see emergency_status_widgets.dart) — there is no separate chip for it.
 enum EmergencyStatusFilter { all, isNew, inProgress, completedQuota, finished }
 
 extension EmergencyStatusFilterX on EmergencyStatusFilter {

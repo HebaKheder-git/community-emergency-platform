@@ -47,8 +47,7 @@ class EmergencyAlert {
   String get formattedDate => '${date.day}/${date.month}/${date.year}';
 }
 
-/// Temporary mock data so the screen is fully scrollable/interactive
-/// without backend wiring yet. Swap this out once Qubit is connected.
+
 final List<EmergencyAlert> mockEmergencyAlerts = [
   EmergencyAlert(
     id: '1',

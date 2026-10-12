@@ -20,9 +20,6 @@ class RatingUser {
   }
 }
 
-/// ⚠️ ASSUMPTION: the collection only documents `"history": []` with no
-/// sample entry shape. Adjust the field keys below once you see a real
-/// non-empty `history` array from an edited rating.
 class RatingHistoryEntry {
   final String? score;
   final DateTime? changedAt;

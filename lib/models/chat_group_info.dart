@@ -3,13 +3,6 @@
 // Supporting models for the chat header: who's in the group (with online
 // status), and which group/name the "home" chat context maps to.
 
-/// One row of GET /emergency/my-group/members.
-///
-/// ⚠️ ASSUMPTION FLAG: no sample response was given for this endpoint.
-/// Field names are inferred from the `sender` object inside the confirmed
-/// `.message.sent` payload, which has the same "member" shape (id, name,
-/// avatar, last_seen_at, is_online) — a reasonable bet, but please
-/// double check against a real response.
 
 import '../core/server_time.dart' show parseServerDateTime;
 
@@ -33,7 +26,7 @@ class GroupMember {
     int toInt(dynamic v) => v == null ? 0 : (int.tryParse(v.toString()) ?? 0);
 
     return GroupMember(
-      id: toInt(json['user_id']), // <-- التعديل هنا
+      id: toInt(json['user_id']),
       name: (json['name'] ?? '').toString(),
       avatarUrl: json['avatar']?.toString(),
       isOnline: json['is_online'] == true,

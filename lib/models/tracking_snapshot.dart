@@ -5,7 +5,6 @@
 // and the `.rescuer.location.updated` WebSocket payload.
 
 import 'package:equatable/equatable.dart';
-import '../core/json_parsing.dart';
 
 class TrackingPoint extends Equatable {
   final double latitude;

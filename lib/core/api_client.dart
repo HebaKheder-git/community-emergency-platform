@@ -76,14 +76,10 @@ class ApiClient {
 
   // NEW — multipart "PATCH", used by Edit Profile when replacing the
   // avatar together with other fields.
-  //
-  // ASSUMPTION: sent as POST with Laravel's `_method` field spoofing
+  // sent as POST with Laravel's `_method` field spoofing
   // PATCH, because PHP does not populate file uploads for a literal
-  // PUT/PATCH request carrying multipart/form-data — this is the standard
-  // Laravel workaround for "update with file upload". Please confirm with
-  // Yosef that /profile expects this convention. If the backend actually
-  // parses multipart on a literal PATCH request, change `_dio.post` below
-  // to `_dio.patch` and drop the `_method` field.
+  // PUT/PATCH request carrying multipart/form-data , this is the standard
+  // Laravel workaround for "update with file upload".
   Future<Map<String, dynamic>> patchMultipart(String path, FormData formData) {
     formData.fields.add(const MapEntry('_method', 'PATCH'));
     return _send(() => _dio.post(

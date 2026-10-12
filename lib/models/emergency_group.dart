@@ -4,14 +4,7 @@
 // nearby group (POST /emergency/groups/join) and confirming a join
 // (official / pending / new-pending).
 //
-// ⚠️ ASSUMPTION FLAG: the Postman collection's test scripts only prove that
-// each item in official_groups[] / pending_groups[] has an `id`
-// (`d.official_groups[0].id`). The optional display fields below
-// (name / address / distance_km / members_count) are my best guess at what
-// a group "card" needs and are parsed defensively — if a key is missing or
-// named differently on the real backend, the UI falls back to
-// "Group #<id>" instead of crashing. Send me one real sample response from
-// Search Groups and I'll tighten these up to match exactly.
+
 
 abstract class GroupSummaryBase {
   int get id;

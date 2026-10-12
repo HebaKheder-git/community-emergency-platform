@@ -1,15 +1,6 @@
 // lib/models/trust_verification.dart
 //
 // Mirrors the resource returned by GET/POST/PUT /trust-verification...
-//
-// ASSUMPTION: like ProfileModel, the Postman collection doesn't include a
-// real "response" sample for this folder — only test scripts that read
-// `json.data.id`. The field names below (status, national_id,
-// verification_birth_date, rejection_reason) are inferred from the
-// collection's Arabic description and standard Laravel resource
-// conventions. If the real response body (or the TrustVerificationResource
-// class) uses different keys, send it over and this parser is a one-file
-// fix.
 
 import '../core/server_time.dart' show parseServerDateTime;
 

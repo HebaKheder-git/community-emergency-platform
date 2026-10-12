@@ -1,12 +1,5 @@
 /// Mirrors the ProfileResource shape returned by GET/POST/PATCH /profile.
-///
-/// ASSUMPTION: the Postman collection only shows empty "response": []
-/// examples, so the exact JSON shape (whether it's wrapped in a top-level
-/// "data" key, and exact key names) is inferred from the collection's
-/// prose description, not a real sample. This parser accepts both a
-/// `{"data": {...}}` wrapper and a flat object. Please send a real
-/// response body (or the Laravel ProfileResource class) so this can be
-/// corrected if any field name is off.
+
 
 
 import '../core/server_time.dart' show parseServerDateTime;

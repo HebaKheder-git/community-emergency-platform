@@ -133,17 +133,7 @@ class ChatRepository {
   /// Regular app users can only file the report; toggling spam status or
   /// deleting is dashboard-staff-only per the endpoint's own description,
   /// so this is the only report-related method this repo needs.
-  ///
-  /// ⚠️ ASSUMPTION FLAG: [reportedId] is assumed to be the id of the
-  /// message's SENDER (ChatMessageDto.senderId), not the message id itself
-  /// — the sample payload's `reported_id: 5` vs `message_id: 1` being
-  /// different values supports this, but it isn't confirmed against a live
-  /// server response. Flag to Yosef if reports start failing validation.
-  ///
-  /// Unlike sendTyping/sendPresence/markRead above, this is NOT best-effort
-  /// — a failed report needs to reach the user (e.g. "already reported"),
-  /// so it throws ApiException like the rest of the repo instead of
-  /// swallowing errors.
+  
   Future<void> reportSpamMessage({
     required int reportedId,
     required int messageId,

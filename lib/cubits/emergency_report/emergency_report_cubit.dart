@@ -53,17 +53,7 @@ class EmergencyReportCubit extends Cubit<EmergencyReportState> {
     }
   }
 
-  /// CHANGED (revision 2) — on a known business-rule rejection
-  /// (EMERGENCY_RETRY_LIMIT_REACHED / EMERGENCY_ALREADY_CLOSED) this now
-  /// updates `myCase`'s own `canRetry` / `isClosed` flags locally and
-  /// stays in `EmergencyReportActive`, instead of emitting
-  /// `EmergencyReportError`. That's what makes the Re-ping button on the
-  /// Home screen's active-case card disappear on its own the moment the
-  /// limit is hit — `ActiveEmergencyCard` hides it whenever `onRetry` is
-  /// null, and the Home screen only passes a non-null `onRetry` when
-  /// `EmergencyActionRules.canRetry(myCase)` is true. Any other failure
-  /// (network, etc.) still goes to `EmergencyReportError` so it surfaces
-  /// as a toast, since there's no case update to reflect for those.
+  /// CHANGED 
   Future<void> retry() async {
     final current = state;
     if (current is! EmergencyReportActive) return;

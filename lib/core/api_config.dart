@@ -1,8 +1,6 @@
 /// Central place for API configuration.
-///
-/// Swap [baseUrl] per environment, e.g. via --dart-define=API_BASE_URL=...
-/// so you don't have to touch this file when moving from Yosef's local/staging
-/// server to production.
+ 
+ 
 class ApiConfig {
   ApiConfig._();
 

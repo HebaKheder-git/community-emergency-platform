@@ -156,22 +156,3 @@ class ChatNotificationListener {
     isChatScreenActive = false;
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────
-// WIRING — done in main.dart (cold start, in _hasValidSession) and
-// auth_cubit.dart (right after a successful login, in login()). Both just
-// call:
-//
-//      ChatNotificationListener.instance.start();
-//
-// and logout() calls:
-//
-//      ChatNotificationListener.instance.stop();
-//
-// One gap I couldn't cover without seeing sign_up_screen.dart /
-// otp_verification_screen.dart: if a FRESHLY REGISTERED user is navigated
-// straight to HomeScreen without the app restarting, neither of the two
-// spots above runs, so add the same start() call wherever that navigation
-// happens (right after verifyRegistrationOtp succeeds) if that's a real
-// path in your app.
-// ─────────────────────────────────────────────────────────────────────────

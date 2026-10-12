@@ -7,7 +7,7 @@
 // unregisters the device token, instead of just caching it locally.
 //
 // Responsibilities:
-//  - Ask for notification permission (mainly matters on iOS; Android 13+
+//  - Ask for notification permission (mainly matters on Android 13+
 //    permission is already requested by NotificationService).
 //  - Fetch the FCM token, cache it locally, and register it with the
 //    backend (POST /fcm-tokens). Keep it fresh via onTokenRefresh.
@@ -18,16 +18,8 @@
 //    other type is shown here, since — per the doc — none of the other 9
 //    notification types have a websocket equivalent at all.
 //  - Handle "user tapped the notification" — group_chat_message navigation
-//    is filled in below; the other 9 types are a TODO because Yosef's doc
-//    (sections 8.1–8.9) is still blank for them.
+//    is filled in below
 //
-// ⚠️ STILL TODO (blocked on the rest of Yosef's doc, not on backend work):
-//    - Per-type navigation for the other 9 notification types once
-//      sections 8.1–8.9 are filled in
-//    - PATCH /api/user-notifications/{id}/read on tap, for the 9 types
-//      that carry a notification_id (group_chat_message doesn't) — needs
-//      whatever repository notifications_screen.dart already uses, which
-//      hasn't been shared yet
 //
 // NOTE: FcmTokenRepository.registerToken()/unregisterToken() calls are
 // wrapped in try/catch here and never rethrow — a failed register/
@@ -46,7 +38,7 @@ import '../repositories/fcm_token_repository.dart';
 /// app, whenever a push arrives while the app is backgrounded/terminated.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // Own isolate — Firebase.initializeApp() has NOT run here yet.
+  // Own isolate , Firebase.initializeApp() has NOT run here yet.
   await Firebase.initializeApp();
   debugPrint('[FCM][bg] message received: ${message.messageId} data=${message.data}');
 
@@ -90,8 +82,6 @@ class FcmService {
     );
     debugPrint('[FCM] permission status: ${settings.authorizationStatus}');
 
-    // iOS: let onMessage handle foreground display instead of also having
-    // iOS pop its own banner — avoids double-handling the same message.
     await _messaging.setForegroundNotificationPresentationOptions(
       alert: false,
       badge: true,
@@ -162,17 +152,10 @@ class FcmService {
     final data = message.data;
     switch (data['type']) {
       case 'group_chat_message':
-        // TODO: wire to your navigator/router, e.g.
-        // navigatorKey.currentState?.pushNamed(
-        //   '/chat', arguments: {'groupId': data['group_id']},
-        // );
+       
         debugPrint('[FCM] tapped group_chat_message -> group ${data['group_id']}');
         break;
       default:
-        // TODO: the other 9 types (sections 8.1–8.9 in Yosef's doc are
-        // still blank) — once their data.type values and target screens
-        // are documented, add a case per type here, plus a call to
-        // PATCH /api/user-notifications/{id}/read using data['notification_id'].
         debugPrint('[FCM] tapped notification of undocumented type="${data['type']}" data=$data');
     }
   }

@@ -6,11 +6,7 @@
 // stores/returns these in UTC by default, but Dart's DateTime.parse()
 // treats an unmarked string as LOCAL time — silently shifting every
 // timestamp by the device's UTC offset. That's the "3h ago / 4h ago" bug.
-//
-// Fix: normalize to an explicit UTC string before parsing, so Dart parses
-// it as UTC, then convert to local. Use [parseServerDateTime] EVERYWHERE a
-// timestamp comes from the backend — never call DateTime.parse directly
-// on a raw API field again.
+
 
 DateTime? parseServerDateTime(String? raw) {
   if (raw == null || raw.trim().isEmpty) return null;

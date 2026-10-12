@@ -253,13 +253,6 @@ class ChatCubit extends Cubit<ChatState> {
 
   /// Same optimistic-then-reconcile pattern as [sendMessage], for a single
   /// image (the server only accepts one `attachment` per message).
-  ///
-  /// NOTE: your repository's TODO says the server's attachment JSON shape
-  /// isn't confirmed yet — so instead of trusting chatMessageFromDto() for
-  /// the confirmed message the way sendMessage() does, we keep the local
-  /// imageUrl/fileName/fileSize and only take `id` back from the server.
-  /// Once the real response shape is confirmed, this can switch to full
-  /// chatMessageFromDto(dto, ...) like the text path does.
   Future<void> sendImage(File file, {String? caption}) async {
     if (state.isSending) return;
 
@@ -408,14 +401,7 @@ class ChatCubit extends Cubit<ChatState> {
     if (isClosed) return;
     //debugPrint('[ChatCubit] realtime event: ${event.event}');
 
-    // FIXED — this was the actual bug: the server sends bare event names
-    // ("message.sent", "user.typing" — confirmed from live logs), not
-    // ".message.sent" with a leading dot. The dot in the API doc describes
-    // a Laravel-Echo-client listening convention ("don't auto-prefix a
-    // namespace"), not the literal wire event name. We read the raw
-    // protocol ourselves (no Echo involved), so we match the real name.
-    // Stripping an optional leading dot here keeps this working either
-    // way, in case some other event type turns out to still have one.
+    // FIXED
     final name = event.event.startsWith('.') ? event.event.substring(1) : event.event;
 
     switch (name) {
@@ -435,7 +421,6 @@ class ChatCubit extends Cubit<ChatState> {
         _handlePresence(event.data);
         break;
       case 'message.spam-toggled':
-        // No UI surface for this yet — safe no-op hook to build on later.
         break;
     }
   }
@@ -444,12 +429,7 @@ class ChatCubit extends Cubit<ChatState> {
     final dto = ChatMessageDto.fromJson(data);
     // If it's my own message, ignore – we already have it optimistically
     if (dto.senderId == _myId) return;
-   // OLDCOMMENT: DEBUG — if dto.id keeps printing as an empty string, the payload's
-    //OLDCOMMENT: id field isn't where ChatMessageDto.fromJson expects it, and every
-    //OLDCOMMENT: message after the first ends up wrongly deduped against a prior
-    //OLDCOMMENT: empty-id placeholder. Remove once confirmed fine.
-    //OLDCOMMENT:debugPrint('[ChatCubit] message.sent id="${dto.id}" '
-     //OLDCOMMENT:   'sender=${dto.senderName} alreadyHave=$alreadyHave');
+ 
     final alreadyHave = state.messages.any((m) => m.id == dto.id);
     if (alreadyHave) return;
 
@@ -626,9 +606,7 @@ class ChatCubit extends Cubit<ChatState> {
     }
   }
 
-  // NEW — unions the server's is_reported_spam with what we remember
-  // locally, since the server field alone can't tell us "did I report
-  // this" (see TokenStorage.readReportedMessageIds's doc comment).
+  
   ChatMessage _applyLocalReportFlag(ChatMessage m) => _locallyReportedIds.contains(m.id)
       ? m.copyWith(isReportedSpam: true)
       : m;

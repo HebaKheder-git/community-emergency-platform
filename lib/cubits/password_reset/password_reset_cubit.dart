@@ -5,11 +5,7 @@ import 'password_reset_state.dart';
 
 /// Drives ForgotPasswordEmailScreen, ResetPasswordEmailOtpScreen and
 /// CreateNewPasswordScreen.
-///
-/// NOTE: only the email flow is backed by a real endpoint right now
-/// (/auth/password/forgot only takes `email`). ResetPasswordPhoneScreen /
-/// ResetPasswordPhoneOtpScreen have nothing to call yet — see the linking
-/// notes doc.
+
 class PasswordResetCubit extends Cubit<PasswordResetState> {
   /// [initialTempToken] lets a screen that already called forgotPassword()
   /// (e.g. ForgotPasswordEmailScreen, or SettingsScreen's "Reset password"

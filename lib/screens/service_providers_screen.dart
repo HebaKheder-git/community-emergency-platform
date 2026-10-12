@@ -281,15 +281,7 @@ class _ServiceProvidersScreenState extends State<ServiceProvidersScreen>
 
   void _openServiceDetail(ServiceModel service) {
     // CHANGED — group context for VIEWING ratings now comes from the
-    // user's own emergency group, not from having booked this service.
-    // ⚠️ ASSUMPTION — I'm reading this via context.read<EmergencyGroupCubit>(),
-    // assuming it's provided app-wide the same way AuthCubit/
-    // TrustVerificationCubit are in main.dart (EmergencyGroupCubit's own
-    // doc comment — "call loadHomeGroup() once when the app starts, e.g.
-    // HomeScreen.initState" — strongly implies this). If it's NOT
-    // provided at the app root, this line will crash with a
-    // ProviderNotFoundException — tell me and I'll have this screen
-    // create + load its own instance instead.
+    // user's own emergency group, not from having booked this service
     final homeGroupId = context.read<EmergencyGroupCubit>().state.homeGroupInfo?.groupId;
 
     Booking? completed;

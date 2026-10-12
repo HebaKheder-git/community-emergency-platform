@@ -1,16 +1,5 @@
 /// Mirrors the response of GET /profile/location (ProfileLocationController).
-///
-/// ASSUMPTION: like ProfileModel, the Postman collection only documents an
-/// empty "response": [] example for this endpoint — the exact JSON shape is
-/// inferred from the collection's prose ("Returns saved coordinates, address
-/// labels, visibility flag, and `has_coordinates`"). This parser accepts both
-/// a `{"data": {...}}` wrapper and a flat object, same convention as
-/// ProfileModel. Please send a real response body (or the Laravel
-/// LocationResource class) if any field name here is off.
-///
-/// NOTE: "state" below is the UI's "State/Governorate" field — kept as
-/// `governorate` in Dart to avoid shadowing Cubit's own `state` getter, but
-/// still serialized as the JSON key `state` the backend expects.
+
 class LocationModel {
   final double? latitude;
   final double? longitude;
@@ -48,8 +37,6 @@ class LocationModel {
       governorate: root['state'] as String?,
       city: root['city'] as String?,
       isLocationPublic: root['is_location_public'] == true,
-      // Fall back to inferring from lat/lng in case the backend response
-      // for this particular build doesn't include `has_coordinates` yet.
       hasCoordinates: root['has_coordinates'] == true || (lat != null && lng != null),
     );
   }

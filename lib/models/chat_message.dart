@@ -111,11 +111,7 @@ class ChatMessage {
 ///   "sender": { "id": 5, "name": "Ali", "avatar": "...", ... },
 ///   "attachment": null, "read_receipt": null
 /// }
-///
-/// ⚠️ ASSUMPTION FLAG: `attachment` is always null in the sample payload, so
-/// its populated shape is unconfirmed. Parsed defensively below (tries a
-/// few common key names) — flag any image-attachment work as needing a
-/// real sample before trusting `attachmentUrl`.
+
 class ChatMessageDto {
   final String id;
   final int? senderId;
@@ -129,7 +125,7 @@ class ChatMessageDto {
   final int? groupId; // NEW — lets ChatCubit learn which channel to subscribe to
   final bool isEmergencyMode; // NEW
   final bool? isReportedSpam; // NEW
-  final String? attachmentUrl; // NEW — see assumption flag above
+  final String? attachmentUrl; // NEW
 
   const ChatMessageDto({
     required this.id,
@@ -258,13 +254,7 @@ class ChatMessagePage {
 /// dto.attachmentUrl was set, because _ImageBubble had no network-image
 /// path. It does now (see community_chat_screen.dart), so this routes
 /// attachment messages to MessageType.image for real.
-///
-/// ⚠️ Still under the same ASSUMPTION FLAG as ChatMessageDto.fromJson: the
-/// `attachment` key names (url/path/attachment_url) are guessed, not
-/// confirmed against a live payload. If images from other members show
-/// the broken-image placeholder instead of the photo once you test against
-/// the real server, check the actual `attachment` JSON shape and adjust
-/// the parsing in ChatMessageDto.fromJson — nothing here needs to change.
+
 ChatMessage chatMessageFromDto(
   ChatMessageDto dto, {
   required int? myId,

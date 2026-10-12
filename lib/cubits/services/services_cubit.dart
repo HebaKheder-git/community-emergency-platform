@@ -301,5 +301,4 @@ class ServicesCubit extends Cubit<ServicesState> {
       throw const ApiException(msg);
     }
   }
-  // ────────────────────────────────────────────────────────────────────
 }

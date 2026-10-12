@@ -1,9 +1,5 @@
 /// A category as returned by GET /services/categories.
-///
-/// ASSUMPTION: fields are `id` and `name` — the Postman collection has no
-/// sample response body for this endpoint (only a //FILLED placeholder),
-/// so please confirm the exact keys once you have a real response (or the
-/// Laravel Resource class) and I'll adjust `fromJson`.
+
 class ServiceCategoryModel {
   final int id;
   final String name;
@@ -43,23 +39,7 @@ class AvailabilitySlot {
 }
 
 /// Raw service record as returned by every GET /services* endpoint.
-///
-/// ASSUMPTION (please verify — the Postman collection only shows the
-/// *request* body of "Submit Service (Pending)", never a list/detail
-/// response):
-///  - list endpoints return `{"data": [ {...}, ... ]}`, optionally
-///    Laravel-paginated as `{"data": {"data": [...], ...}}` — both shapes
-///    are handled in ServicesRepository.
-///  - each service object has `id`, `category_id` (maybe a nested
-///    `category` object too), `name`, `latitude`, `longitude`, `city`,
-///    `contact_phone`, `availability`, `status`, `user_id`.
-///  - `contact_phone` is the ONLY contact method the backend stores (no
-///    separate whatsapp/email) — the old mock UI showed all three, so the
-///    card below only renders a phone chip now.
-///  - Services have NO price field. The old mock had one (`priceLabel`)
-///    because that model was cloned from the Marketplace screen — the $
-///    badge has been removed from the card since there's nothing backing
-///    it.
+
 class ServiceModel {
   final int id;
   final int? categoryId;
@@ -133,9 +113,6 @@ class ServiceModel {
 /// The `meta` block returned alongside `data` on service list endpoints.
 /// Confirmed shape (from GET /services / Nearby):
 ///   {"context": "none", "group": null, "temporary_membership_granted": false}
-/// ASSUMPTION: /services/home returns the same shape with `context`
-/// something like "home" and `group` populated as {"id":.., "name":..} —
-/// please confirm with a full (untruncated) /services/home response.
 class ServicesListMeta {
   final String? context;
   final int? groupId;

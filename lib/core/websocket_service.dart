@@ -45,7 +45,6 @@ class WsConfig {
   static const String socketUrl =
       'wss://emergency-grad.duckdns.org/app/wgklhwlt5ltb79pducbi';
 
-  /// See the assumption flag above.
   static const String broadcastAuthUrl =
       'https://emergency-grad.duckdns.org/api/broadcasting/auth';
 
@@ -66,13 +65,7 @@ class PusherEvent {
   final String channel;
 
   /// e.g. "message.sent" — CONFIRMED from live logs to arrive WITHOUT a
-  /// leading dot, despite the API doc's note about using one "عند
-  /// الاستماع" (when listening). That note describes a Laravel-Echo
-  /// client-side convention (`.listen('.message.sent', ...)` tells Echo's
-  /// JS client not to auto-prefix a namespace) — it isn't the literal wire
-  /// event name. Since this reads the raw protocol directly (no Echo
-  /// involved), consumers should match on the bare name; see ChatCubit's
-  /// _onRealtimeEvent for where that's handled.
+  /// leading dot
   final String event;
   final Map<String, dynamic> data;
 

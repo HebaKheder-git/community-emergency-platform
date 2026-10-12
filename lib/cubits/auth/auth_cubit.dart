@@ -5,7 +5,6 @@ import '../../core/fcm_service.dart'; // NEW
 import '../../repositories/auth_repository.dart';
 import '../../repositories/profile_repository.dart';
 import 'auth_state.dart';
-import '../availability/availability_cubit.dart';
 
 /// Drives SignUpScreen, OtpVerificationScreen (register flow), LoginScreen
 /// and the "Log out" action in SettingsScreen.

@@ -65,13 +65,7 @@ class ServiceRatingsCubit extends Cubit<ServiceRatingsState> {
 
   Future<void> _loadStats() async {
     try {
-      // CHANGED — confirmed real response (2026-08): GET .../ratings/stats
-      // returns { total, average, max_score, average_percent } and NEVER
-      // a per-star breakdown — there's no heuristic to detect here, it
-      // simply isn't in this endpoint. So `distribution` always comes
-      // from scanning the actual ratings via getAllRatings() (walks every
-      // page), while average/count still come from the cheap, trusted
-      // /stats call.
+      // CHANGED 
       final results = await Future.wait([
         _repository.getStats(serviceId: serviceId, groupId: groupId),
         _repository.getAllRatings(serviceId: serviceId, groupId: groupId),

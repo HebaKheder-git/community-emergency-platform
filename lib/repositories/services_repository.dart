@@ -111,13 +111,6 @@ class ServicesRepository {
   /// PATCH /services/{id} — updates and resubmits a service for review.
   /// All fields are optional; only what changed needs to be sent.
   ///
-  /// ASSUMPTION: sent as POST + `_method=PATCH` field spoofing, i.e. via
-  /// [ApiClient.patchMultipart] — the same Laravel multipart-with-PATCH
-  /// convention already used for "Edit Profile" (see the note on
-  /// ApiClient.patchMultipart). Please confirm with Yosef; if the backend
-  /// actually parses multipart on a literal PATCH request, switch
-  /// ApiClient.patchMultipart itself to `_dio.patch` (one line) and both
-  /// callers — this one and Edit Profile — pick that up automatically.
   Future<ServiceModel> updateService({
     required int serviceId,
     int? categoryId,

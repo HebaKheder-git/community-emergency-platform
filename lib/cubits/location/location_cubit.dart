@@ -24,9 +24,7 @@ class LocationCubit extends Cubit<LocationState> {
     }
   }
 
-  /// Called from the map picker / manual fields on "Save changes". Uses
-  /// PUT if there is no previously saved location (has_coordinates ==
-  /// false), PATCH if there is one already — per the "add vs update" rule.
+  /// Called from the map picker / manual fields on "Save changes".
   Future<void> saveLocation({
     required double latitude,
     required double longitude,
@@ -58,8 +56,7 @@ class LocationCubit extends Cubit<LocationState> {
     }
   }
 
-  /// DELETE /profile/location. Not wired to a button yet — call this if you
-  /// add a "Remove my location" action later.
+  /// DELETE /profile/location. Not wired to a button yet
   Future<void> clearLocation() async {
     emit(state.copyWith(status: LocationStatus.saving));
     try {

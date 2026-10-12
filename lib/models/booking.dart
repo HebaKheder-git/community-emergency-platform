@@ -3,9 +3,6 @@
 /// Mirrors the actions exposed in the "App Bookings" Postman folder:
 /// approve -> approved, reject -> rejected, complete -> completed,
 /// cancel -> cancelled.
-///
-/// ASSUMPTION: a freshly created booking starts as `pending` — this isn't
-/// stated anywhere in the collection, please confirm with Yosef.
  
 import '../core/server_time.dart' show parseServerDateTime;
  
@@ -31,9 +28,6 @@ BookingStatus bookingStatusFromString(String? raw) {
 }
 
 extension BookingStatusX on BookingStatus {
-  /// ASSUMPTION: only `pending` bookings can be cancelled — matches your
-  /// wording ("cancel the request if it is still pending"). Confirm this
-  /// is also how the backend validates it, not just the UI.
   bool get isCancellable => this == BookingStatus.pending;
 
   /// Whether the provider can still approve/reject this booking.
@@ -58,19 +52,7 @@ extension BookingStatusX on BookingStatus {
 }
 
 /// A single service booking/request.
-///
-/// NOTE: the Postman collection has no saved example *responses* for any
-/// booking endpoint — only request bodies. The field names below are a
-/// best guess based on:
-///   - the "Book a Service" request body (city, notes, scheduled_at,
-///     latitude, longitude)
-///   - its test script, which reads `json.data.id` and
-///     `json.data.group.id` from the response
-///   - the Laravel/`data`-wrapper convention already used by ApiClient
-///
-/// Please hit "Book a Service" / "My Booking Requests" / "Received
-/// Bookings" once against the real server and paste a sample response —
-/// I'll correct this to match exactly.
+
 class Booking {
   final int id;
   final int serviceId;
@@ -109,7 +91,6 @@ class Booking {
   });
 
   factory Booking.fromJson(Map<String, dynamic> json) {
-    // Some endpoints may wrap the object in {"data": {...}}; unwrap once.
     final map = (json['data'] is Map<String, dynamic>)
         ? json['data'] as Map<String, dynamic>
         : json;

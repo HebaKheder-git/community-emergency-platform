@@ -10,12 +10,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 ///                    progress (register-pending-verification or
 ///                    password-reset-pending-verification).
 ///  - `user_email` / `user_name`
-///                    NOTE: the backend does not yet expose a GET /me (or
-///                    similar) endpoint, so there is no way to fetch the
-///                    logged-in user's profile after app restart. Until
-///                    Yosef adds one, we cache the email/name locally at
-///                    sign up / login time purely so screens like Settings
-///                    have something to show. Treat this as a stopgap.
 class TokenStorage {
   TokenStorage({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();

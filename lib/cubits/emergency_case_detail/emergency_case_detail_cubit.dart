@@ -21,9 +21,7 @@ import '../../repositories/tracking_repository.dart';
 ///
 /// NEW — [retry] re-pings the group on the reporter's own active case
 /// (`POST /emergency/my-case/retry`, same endpoint EmergencyReportCubit
-/// uses). Only call this when `caseDetail.userRelation.isCreator` is true
-/// and the case isn't closed — the UI is responsible for that guard,
-/// mirroring `EmergencyActionRules.canRetry`.
+/// uses). 
 class EmergencyCaseDetailCubit extends Cubit<EmergencyCaseDetailState> {
   // Constructor — add the tracking repo:
 EmergencyCaseDetailCubit({EmergencyRepository? repository, TrackingRepository? trackingRepository})
@@ -82,7 +80,6 @@ EmergencyCaseDetailCubit({EmergencyRepository? repository, TrackingRepository? t
  // }
 
 
- /// للمُنشِئ – إغلاق الحالة نهائياً
 Future<void> resolveMine() async {
   final current = state;
   if (current is! EmergencyCaseDetailLoaded) return;
@@ -164,13 +161,6 @@ Future<void> resolveAsParticipant() async {
     }
   }
 
-  /// NEW — Accept/Reject for a case opened from the Received Requests
-  /// inbox that hasn't been responded to yet (`case_.notification` is
-  /// present and `!isResponded`). Replaces the whole `caseDetail` with the
-  /// fresh case the accept/reject endpoint returns, same as
-  /// `RescueRequestsCubit._respond` does for the list.
-  // Replace: Future<void> accept() => _respond(accept: true);
-// with a dedicated accept() that captures GPS origin:
 
 Future<void> accept() async {
   final current = state;
